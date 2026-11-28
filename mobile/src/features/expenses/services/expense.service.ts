@@ -6,6 +6,19 @@ import {
   parseLocalDate,
   toLocalDateStr,
 } from "@/src/shared/helpers/date.helper";
+import { CashierService } from "@/src/features/cashier/services/cashier.service"
+
+const applyStock = async (productId?: string | null, recipeId?: string | null, qty = 0, now = new Date().toISOString()) => {
+  if (!qty) return;
+  if (productId) {
+    await DATABASE.db.runAsync("UPDATE products SET stock = stock + ?, sincronizado = 0, updated_at = ? WHERE id = ?", [qty, now, productId]);
+  } else if (recipeId) {
+    const ings: any[] = await DATABASE.db.getAllAsync(
+      "SELECT product_id, quantity FROM recipe_ingredients WHERE recipe_id = ? AND deleted_at IS NULL", [recipeId]);
+    for (const g of ings)
+      await DATABASE.db.runAsync("UPDATE products SET stock = stock + ?, sincronizado = 0, updated_at = ? WHERE id = ?", [qty * g.quantity, now, g.product_id]);
+  }
+};
 
 const ExpensesService = {
   getAllExpenses: async (): Promise<ExpenseType[]> => {
@@ -97,12 +110,14 @@ const ExpensesService = {
   ): Promise<ExpenseType> => {
     const id = uuidv4();
     const now = new Date().toISOString();
+    const shiftId = (await CashierService.getCurrentShift())?.id ?? null;
+    const consume = expense.kind === "consumo";
 
     await DATABASE.db.withTransactionAsync(async () => {
       await DATABASE.db.runAsync(
         `INSERT INTO expenses (id, description, category_id, amount, date, notes, kind, supplier_id,
-         payment_method, invoice_number, is_paid, due_date, sincronizado, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,0,?)`,
+         shift_id, payment_method, invoice_number, is_paid, due_date, sincronizado, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)`,
         [
           id,
           expense.description,
@@ -112,7 +127,8 @@ const ExpensesService = {
           expense.notes || "",
           expense.kind ?? "operativo",
           expense.supplier_id || null,
-          expense.payment_method || null,
+          shiftId,
+          consume ? "consumo" : expense.payment_method || null,
           expense.invoice_number || null,
           expense.is_paid ?? 1,
           expense.due_date || null,
@@ -122,25 +138,11 @@ const ExpensesService = {
 
       for (const it of expense.items ?? []) {
         await DATABASE.db.runAsync(
-          `INSERT INTO expense_items (id, expense_id, product_id, name, quantity, unit_cost, add_to_stock, sincronizado, updated_at)
-         VALUES (?,?,?,?,?,?,?,0,?)`,
-          [
-            uuidv4(),
-            id,
-            it.product_id ?? null,
-            it.name,
-            it.quantity,
-            it.unit_cost,
-            it.add_to_stock ? 1 : 0,
-            now,
-          ],
+          `INSERT INTO expense_items (id, expense_id, product_id, recipe_id, name, quantity, unit_cost, add_to_stock, sincronizado, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,0,?)`,
+          [uuidv4(), id, it.product_id ?? null, it.recipe_id ?? null, it.name, it.quantity, it.unit_cost, it.add_to_stock ? 1 : 0, now],
         );
-        if (it.add_to_stock && it.product_id) {
-          await DATABASE.db.runAsync(
-            "UPDATE products SET stock = stock + ?, sincronizado = 0, updated_at = ? WHERE id = ?",
-            [it.quantity, now, it.product_id],
-          );
-        }
+        await applyStock(it.product_id, it.recipe_id, consume ? -it.quantity : it.add_to_stock ? it.quantity : 0, now);
       }
     });
 
@@ -204,8 +206,12 @@ const ExpensesService = {
         "Este gasto viene de nómina. Anúlalo desde Empleados › Nómina.",
       );
     }
+    const items = await ExpensesService.getItems(id);
     const now = new Date().toISOString();
     await DATABASE.db.withTransactionAsync(async () => {
+      for (const it of items)
+        await applyStock(it.product_id, it.recipe_id, row.kind === "consumo" ? it.quantity : it.add_to_stock ? -it.quantity : 0, now);
+
       await DATABASE.db.runAsync(
         "UPDATE expenses SET sincronizado = 0, updated_at = ?, deleted_at = ? WHERE id = ?",
         [now, now, id],
@@ -271,9 +277,10 @@ const ExpensesService = {
     id: string,
     method: string = "efectivo",
   ): Promise<void> => {
+    const shiftId = (await CashierService.getCurrentShift())?.id ?? null;
     await DATABASE.db.runAsync(
-      "UPDATE expenses SET is_paid = 1, payment_method = ?, sincronizado = 0, updated_at = ? WHERE id = ?",
-      [method, new Date().toISOString(), id],
+      "UPDATE expenses SET is_paid = 1, payment_method = ?, shift_id = ?, sincronizado = 0, updated_at = ? WHERE id = ?",
+      [method, shiftId, new Date().toISOString(), id],
     );
     SyncService.run().catch((err) =>
       console.error("Error sincronizando gasto:", err),

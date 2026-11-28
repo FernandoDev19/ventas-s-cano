@@ -62,9 +62,19 @@ const CartModal = ({ onSaleCreated }: Props) => {
     setDeliveryAddress,
     cashReceived,
     setCashReceived,
+    deliveryPhone,
+    setDeliveryPhone,
+    deliveryHood,
+    setDeliveryHood,
     priceTarget,
     setPriceTarget,
     handleApplyPrice,
+    deliveryFee,
+    setDeliveryFee,
+    tip,
+    setTip,
+    collectMode,
+    setCollectMode,
   } = useCartModal(onSaleCreated);
 
   if (totalItems === 0) return null;
@@ -141,6 +151,16 @@ const CartModal = ({ onSaleCreated }: Props) => {
                     setDeliveryAddress={setDeliveryAddress}
                     cashReceived={cashReceived}
                     setCashReceived={setCashReceived}
+                    deliveryPhone={deliveryPhone}
+                    setDeliveryPhone={setDeliveryPhone}
+                    deliveryHood={deliveryHood}
+                    setDeliveryHood={setDeliveryHood}
+                    deliveryFee={deliveryFee}
+                    setDeliveryFee={setDeliveryFee}
+                    tip={tip}
+                    setTip={setTip}
+                    collectMode={collectMode}
+                    setCollectMode={setCollectMode}
                   />
                 }
               />
@@ -157,7 +177,11 @@ const CartModal = ({ onSaleCreated }: Props) => {
                       : selectedTableId
                         ? `Mesa ${tables.find((t) => t.id === selectedTableId)?.number_mesa ?? selectedTableId}`
                         : "Comer aquí",
-                  isDebt
+                  collectMode === "contraentrega"
+                    ? "Contraentrega"
+                    : collectMode === "fiado"
+                      ? "Fiado"
+                      : isDebt
                     ? "Fiado"
                     : paymentMethod === "cash"
                       ? "Efectivo"

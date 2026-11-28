@@ -2,6 +2,18 @@ import { supabase } from "@/src/core/config/supabase";
 import { OrderPro } from "../types/order.type";
 
 export const OrdersService = {
+  getById: async (orderId: string): Promise<OrderPro | null> => {
+    const { data, error } = await supabase
+      .from("orders")
+      .select("*")
+      .eq("id", orderId)
+      .maybeSingle();
+    if (error) {
+      console.error("Error jalando orden:", error.message);
+      return null;
+    }
+    return data as unknown as OrderPro | null;
+  },
   getOrdersByStatus: async (status: string): Promise<OrderPro[]> => {
     const { data, error } = await supabase
       .from("orders")
@@ -67,6 +79,7 @@ export const OrdersService = {
         customer_name: orderData.customer_name || "Caja Local",
         customer_phone: orderData.customer_phone || "",
         delivery_address: orderData.delivery_address || "",
+        table_id: orderData.table_id ?? null,
         total_price: orderData.total_price,
         comments: orderData.comments || "",
         status: orderData.status,

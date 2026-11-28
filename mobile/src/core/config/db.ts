@@ -55,6 +55,7 @@ const DATABASE = {
         CREATE TABLE IF NOT EXISTS sales (
           id TEXT PRIMARY KEY,
           total REAL NOT NULL,
+          delivery_fee REAL DEFAULT 0,
           note TEXT,
           is_debt BOOLEAN NOT NULL,
           debt_amount REAL,
@@ -70,6 +71,30 @@ const DATABASE = {
           updated_at TEXT NOT NULL,
           deleted_at TEXT,
           FOREIGN KEY (client_id) REFERENCES clients (id)
+        );
+
+        CREATE TABLE IF NOT EXISTS deliveries (
+          id TEXT PRIMARY KEY,
+          sale_id TEXT NOT NULL,
+          order_id TEXT,
+          customer_name TEXT,
+          customer_phone TEXT,
+          address TEXT,
+          neighborhood TEXT,
+          status TEXT DEFAULT 'pendiente',          -- pendiente|en_camino|entregado|cancelado
+          courier TEXT,
+          tip REAL DEFAULT 0,
+          collect_mode TEXT DEFAULT 'pagado',       -- pagado|contraentrega|fiado
+          pay_method TEXT,
+          cash_given REAL,
+          dispatched_at TEXT,
+          delivered_at TEXT,
+          cash_settled INTEGER DEFAULT 0,
+          notes TEXT,
+          created_at TEXT,
+          sincronizado INTEGER DEFAULT 0,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT
         );
 
         CREATE TABLE IF NOT EXISTS sale_products (
@@ -226,6 +251,11 @@ const DATABASE = {
       await addCol("sale_products", "cost", "REAL DEFAULT 0");
       await addCol("sale_recipes", "cost", "REAL DEFAULT 0");
       await addCol("products", "is_supply", "INTEGER DEFAULT 0");
+      await addCol("expenses", "shift_id", "TEXT");
+      await addCol("expense_items", "recipe_id", "TEXT");
+      await addCol("cashier_shifts", "summary", "TEXT");               // JSON del desglose al cierre
+      await addCol("cash_movements", "method", "TEXT DEFAULT 'efectivo'");
+      await addCol("sales", "delivery_fee", "REAL DEFAULT 0");
 
       // Migración automática: aseguramos que la columna deleted_at existe en todas las tablas
       const tables = [
@@ -233,6 +263,7 @@ const DATABASE = {
         "products",
         "clients",
         "sales",
+        "deliveries",
         "sale_products",
         "expenses",
         "recipes",

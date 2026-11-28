@@ -102,7 +102,7 @@ export const useCashier = () => {
   );
 
   const closeShift = useCallback(
-    async (actualTotal: number, notes?: string) => {
+    async (actual: { cash: number; nequi: number }, notes?: string) => {
       if (!currentShift) {
         Alert.alert("Error", "No hay turno abierto");
         return;
@@ -110,7 +110,7 @@ export const useCashier = () => {
       try {
         const closed = await CashierService.closeShift(
           currentShift.id,
-          actualTotal,
+          actual,
           notes,
         );
         setCurrentShift(closed);

@@ -62,6 +62,7 @@ export default function QuickExpenseModal({
         category_id: categoryId,
         date: new Date(),
         notes: "",
+        payment_method: "efectivo",
       });
       onSaved?.();
       onClose();

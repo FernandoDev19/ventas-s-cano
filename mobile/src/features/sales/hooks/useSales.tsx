@@ -75,37 +75,53 @@ export const useSales = () => {
   }, [sales, scopedSales, filter]);
 
   const handleMarkAsPaid = useCallback(async (saleId: string) => {
-    Alert.alert(
-      "Cobrar venta",
-      "¿Seguro que quieres marcar esta venta como pagada?",
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Cobrar",
-          style: "default",
-          onPress: async () => {
-            setPayingId(saleId);
-            try {
-              await SalesService.markSaleAsPaid(saleId);
-              setSales((prev) =>
-                prev.map((s) =>
-                  s.id === saleId
-                    ? { ...s, is_debt: false, debt_amount: 0 }
-                    : s,
-                ),
-              );
-            } catch (err) {
-              Alert.alert(
-                "Error",
-                "No se pudo actualizar la venta. \n" + (err as Error).message,
-              );
-            } finally {
-              setPayingId(null);
-            }
-          },
-        },
-      ],
-    );
+    try {
+      const shift = await CashierService.getCurrentShift();
+      if (!shift) {
+        Alert.alert("Abre caja primero", "Abre un turno para cobrar fiados.");
+        return;
+      }
+    } catch (err) {
+      Alert.alert(
+        "Error",
+        "No se pudo verificar el turno de caja. " + (err as Error).message,
+      );
+      return;
+    }
+
+    const payWithMethod = async (method: "efectivo" | "nequi") => {
+      setPayingId(saleId);
+      try {
+        await SalesService.markSaleAsPaid(saleId, method);
+        setSales((prev) =>
+          prev.map((s) =>
+            s.id === saleId
+              ? { ...s, is_debt: false, debt_amount: 0, payment_method: method }
+              : s,
+          ),
+        );
+      } catch (err) {
+        const message = (err as Error).message;
+        Alert.alert(
+          message === "Abre caja primero" ? message : "Error",
+          message || "No se pudo actualizar la venta.",
+        );
+      } finally {
+        setPayingId(null);
+      }
+    };
+
+    Alert.alert("Cobrar venta", "Selecciona el método de pago.", [
+      { text: "Cancelar", style: "cancel" },
+      {
+        text: "Efectivo",
+        onPress: () => void payWithMethod("efectivo"),
+      },
+      {
+        text: "Nequi",
+        onPress: () => void payWithMethod("nequi"),
+      },
+    ]);
   }, []);
 
   return {

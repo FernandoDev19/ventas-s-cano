@@ -55,17 +55,28 @@ export const shiftEndISO = (s: CashierShiftType) => {
 };
 
 // ─── Fragmentos SQL ────────────────────────────────────────
-const CASH = `LOWER(COALESCE(payment_method,'cash')) IN ('cash','efectivo')`;
+const PM = `LOWER(COALESCE(payment_method,'cash'))`;
+const IS_CASH = `${PM} IN ('cash','efectivo')`;
+const IS_NEQUI = `${PM} = 'nequi'`;
 // Lo realmente cobrado: total menos lo que quedó fiado
 const PAID_PART = `(total - CASE WHEN is_debt = 1 THEN COALESCE(debt_amount,0) ELSE 0 END)`;
 
 export type ShiftTotals = {
   openingBalance: number;
-  salesTotal: number; // ventas en EFECTIVO
-  otherSales: number; // Nequi / tarjeta / transferencia (informativo)
-  expensesTotal: number;
-  movementsNet: number; // entradas - salidas
-  expectedTotal: number; // base + efectivo + movimientos - gastos
+  grossSales: number;
+  cashSales: number;
+  nequiSales: number;
+  otherSales: number;
+  fiadoPending: number;
+  inRoute: number;
+  cashExpenses: number;
+  nequiExpenses: number;
+  otherExpenses: number;
+  cashMovementsNet: number;
+  nequiMovementsNet: number;
+  expectedCash: number;
+  expectedNequi: number;
+  expectedTotal: number;
   movements: CashMovement[];
 };
 
@@ -113,13 +124,14 @@ export const CashierService = {
     description: string,
     amount: number,
     notes?: string,
+    method: "efectivo" | "nequi" = "efectivo",
   ): Promise<CashMovement> => {
     const movementId = uuidv4();
     const now = new Date().toISOString();
 
     await DATABASE.db.runAsync(
-      `INSERT INTO cash_movements (id, shift_id, type, description, amount, created_at, notes, sincronizado, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO cash_movements (id, shift_id, type, description, amount, created_at, notes, method, sincronizado, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         movementId,
         shiftId,
@@ -128,6 +140,7 @@ export const CashierService = {
         amount,
         now,
         notes || "",
+        method,
         0,
         now,
       ],
@@ -144,6 +157,7 @@ export const CashierService = {
       description,
       amount,
       created_at: now,
+      method,
       notes,
     };
   },
@@ -171,60 +185,88 @@ export const CashierService = {
     const startISO = shiftStartISO(shift);
     const endISO = shiftEndISO(shift);
 
-    // Ventas del turno, separadas efectivo / otros medios
-    const sales: any = await DATABASE.db.getFirstAsync(
+    const s: any = await DATABASE.db.getFirstAsync(
+      `SELECT COALESCE(SUM(total),0) AS gross,
+         COALESCE(SUM(CASE WHEN is_debt=1 AND ${PM} != 'contraentrega' THEN COALESCE(debt_amount,0) ELSE 0 END),0) AS fiado,
+         COALESCE(SUM(CASE WHEN ${PM} = 'contraentrega' THEN COALESCE(debt_amount,0) ELSE 0 END),0) AS route,
+         COALESCE(SUM(CASE WHEN ${IS_CASH} THEN ${PAID_PART} ELSE 0 END),0) AS cash,
+         COALESCE(SUM(CASE WHEN ${IS_NEQUI} THEN ${PAID_PART} ELSE 0 END),0) AS nequi,
+         COALESCE(SUM(CASE WHEN NOT (${IS_CASH}) AND NOT (${IS_NEQUI}) AND ${PM} != 'deuda' THEN ${PAID_PART} ELSE 0 END),0) AS other
+       FROM sales WHERE (status IS NULL OR status != 'cancelled') AND deleted_at IS NULL
+         AND created_at BETWEEN ? AND ?`,
+      [startISO, endISO],
+    );
+
+    const e: any = await DATABASE.db.getFirstAsync(
       `SELECT
-         COALESCE(SUM(CASE WHEN ${CASH} THEN ${PAID_PART} ELSE 0 END), 0) AS cash_total,
-         COALESCE(SUM(CASE WHEN NOT (${CASH}) 
-                           AND LOWER(COALESCE(payment_method,'')) != 'deuda'
-                      THEN ${PAID_PART} ELSE 0 END), 0) AS other_total
-       FROM sales
-       WHERE (status IS NULL OR status != 'cancelled')
-         AND deleted_at IS NULL
-         AND created_at >= ? AND created_at <= ?`,
-      [startISO, endISO],
+         COALESCE(SUM(CASE WHEN LOWER(COALESCE(payment_method,'efectivo')) IN ('efectivo','cash') THEN amount END),0) AS cash,
+         COALESCE(SUM(CASE WHEN LOWER(payment_method) = 'nequi' THEN amount END),0) AS nequi,
+         COALESCE(SUM(CASE WHEN LOWER(COALESCE(payment_method,'efectivo')) NOT IN ('efectivo','cash','nequi','consumo') THEN amount END),0) AS other
+       FROM expenses
+       WHERE deleted_at IS NULL AND is_paid = 1 AND COALESCE(kind,'operativo') != 'consumo'
+         AND (shift_id = ? OR (shift_id IS NULL AND updated_at BETWEEN ? AND ?))`,
+      [shiftId, startISO, endISO],
     );
 
-    // Gastos registrados durante el turno
-    const exp: any = await DATABASE.db.getFirstAsync(
-      `SELECT COALESCE(SUM(amount), 0) AS total FROM expenses
-    WHERE deleted_at IS NULL AND is_paid = 1
-      AND LOWER(COALESCE(payment_method,'efectivo')) IN ('efectivo','cash')
-      AND updated_at >= ? AND updated_at <= ?`,
-      [startISO, endISO],
-    );
-
-    const movements: any[] = await DATABASE.db.getAllAsync(
+    const movements = (await DATABASE.db.getAllAsync(
       `SELECT * FROM cash_movements 
        WHERE shift_id = ? AND deleted_at IS NULL 
        ORDER BY created_at ASC`,
       [shiftId],
-    );
+    )) as CashMovement[];
 
-    const movementsNet = movements.reduce(
-      (sum, m) => sum + (m.type === "entry" ? m.amount : -m.amount),
-      0,
-    );
+    const net = (method: string): number =>
+      movements
+        .filter((movement) => (movement.method ?? "efectivo") === method)
+        .reduce<number>(
+          (sum, movement) =>
+            sum +
+            (movement.type === "entry" ? movement.amount : -movement.amount),
+          0,
+        );
+    const cashMov = net("efectivo");
+    const nequiMov = net("nequi");
 
-    const salesTotal = sales?.cash_total ?? 0;
-    const otherSales = sales?.other_total ?? 0;
-    const expensesTotal = exp?.total ?? 0;
+    const grossSales = s?.gross ?? 0;
+    const fiadoPending = s?.fiado ?? 0;
+    const inRoute = s?.route ?? 0;
+    const cashSales = s?.cash ?? 0;
+    const nequiSales = s?.nequi ?? 0;
+    const otherSales = s?.other ?? 0;
+    const cashExpenses = e?.cash ?? 0;
+    const nequiExpenses = e?.nequi ?? 0;
+    const otherExpenses = e?.other ?? 0;
+    const expectedCash =
+      shift.opening_balance +
+      cashSales +
+      cashMov -
+      cashExpenses;
+    const expectedNequi = nequiSales + nequiMov - nequiExpenses;
 
     return {
       openingBalance: shift.opening_balance,
-      salesTotal,
+      grossSales,
+      cashSales,
+      nequiSales,
       otherSales,
-      expensesTotal,
-      movementsNet,
+      fiadoPending,
+      inRoute,
+      cashExpenses,
+      nequiExpenses,
+      otherExpenses,
+      cashMovementsNet: cashMov,
+      nequiMovementsNet: nequiMov,
+      expectedCash,
+      expectedNequi,
       expectedTotal:
-        shift.opening_balance + salesTotal + movementsNet - expensesTotal,
+        expectedCash + expectedNequi + otherSales - otherExpenses + fiadoPending + inRoute,
       movements,
     };
   },
 
   closeShift: async (
     shiftId: string,
-    actualTotal: number,
+    actual: { cash: number; nequi: number },
     notes?: string,
   ): Promise<CashierShiftType> => {
     const now = new Date();
@@ -236,22 +278,37 @@ export const CashierService = {
       [shiftId],
     )) as CashierShiftType;
 
-    const { expectedTotal } =
-      await CashierService.calculateShiftTotals(shiftId);
-    const difference = actualTotal - expectedTotal;
+    const t = await CashierService.calculateShiftTotals(shiftId);
+    const dCash = actual.cash - t.expectedCash;
+    const dNequi = actual.nequi - t.expectedNequi;
+    const counted =
+      actual.cash +
+      actual.nequi +
+      (t.otherSales - t.otherExpenses) +
+      t.fiadoPending +
+      t.inRoute;
+    const difference = counted - t.expectedTotal;
+    const summary = JSON.stringify({
+      ...t,
+      movements: undefined,
+      actual,
+      dCash,
+      dNequi,
+    });
 
     await DATABASE.db.runAsync(
       `UPDATE cashier_shifts 
        SET status = 'closed', closing_date = ?, closing_time = ?, 
-           expected_total = ?, actual_total = ?, difference = ?, 
+           expected_total = ?, actual_total = ?, difference = ?, summary = ?,
            notes = ?, sincronizado = 0, updated_at = ?
        WHERE id = ?`,
       [
         dateStr,
         timeStr,
-        expectedTotal,
-        actualTotal,
+        t.expectedTotal,
+        counted,
         difference,
+        summary,
         notes || "",
         now.toISOString(),
         shiftId,
@@ -266,9 +323,10 @@ export const CashierService = {
       ...shift,
       closing_date: dateStr,
       closing_time: timeStr,
-      expected_total: expectedTotal,
-      actual_total: actualTotal,
+      expected_total: t.expectedTotal,
+      actual_total: counted,
       difference,
+      summary,
       status: "closed",
       notes,
     };

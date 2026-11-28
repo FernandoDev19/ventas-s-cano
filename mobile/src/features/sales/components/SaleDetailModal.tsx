@@ -15,6 +15,7 @@ import {
   TouchableOpacity,
 } from "react-native";
 import { SalesService } from "../services/sales.service";
+import { CashierService } from "../../cashier/services/cashier.service";
 import { SaleType } from "../types/sale.type";
 import { Ionicons } from "@expo/vector-icons";
 import { priceFormat } from "@/src/shared/helpers/price-format.helper";
@@ -36,6 +37,8 @@ import { getPaymentInfo } from "@/src/shared/helpers/sale-note.helper";
 import ClientPicker from "../../clients/components/ClientPicker";
 import { C } from "@/src/core/theme/palette";
 import PriceDialog from "@/src/shared/components/ui/PriceDialog";
+import { DeliveriesService } from "@/src/features/deliveries/services/deliveries.service";
+import { DeliveryRow } from "@/src/features/deliveries/types/delivery.type";
 
 type SaleDetailModalProps = {
   visible: boolean;
@@ -77,12 +80,14 @@ const PAYMENT_OPTIONS = [
   { value: "card", label: "Tarjeta", icon: "card-outline" },
   { value: "Nequi", label: "Nequi", icon: "phone-portrait-outline" },
   { value: "transferencia", label: "Transf.", icon: "swap-horizontal-outline" },
+  { value: "contraentrega", label: "Contraentrega", icon: "bicycle-outline" },
 ] as const;
 
 const normalizePayment = (m?: string) => {
   const l = (m || "cash").toLowerCase();
   if (l === "nequi") return "Nequi";
   if (l === "card" || l === "transferencia") return l;
+  if (l === "contraentrega") return "contraentrega";
   return "cash"; // efectivo, deuda, vacío
 };
 
@@ -96,6 +101,7 @@ export default function SaleDetailModal({
   const [isLoading, setIsLoading] = useState(false);
   const [isPaying, setIsPaying] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [delivery, setDelivery] = useState<DeliveryRow | null>(null);
 
   // Edit Mode
   const [isEditing, setIsEditing] = useState(false);
@@ -138,6 +144,7 @@ export default function SaleDetailModal({
       const data = await SalesService.getSaleById(saleId);
       if (data) {
         setSale(data as FullSaleType);
+        setDelivery(await DeliveriesService.getBySale(saleId));
       } else {
         Alert.alert("Error", "No se encontró el detalle de esta venta.");
         onClose();
@@ -154,34 +161,55 @@ export default function SaleDetailModal({
       loadSaleDetails();
     } else {
       setSale(null);
+      setDelivery(null);
       setIsEditing(false);
     }
   }, [visible, saleId, loadSaleDetails]);
 
   const handleMarkAsPaid = async () => {
     if (!saleId) return;
-    Alert.alert(
-      "Cobrar venta",
-      "¿Seguro que quieres marcar esta venta como pagada?",
-      [
-        { text: "Cancelar", style: "cancel" },
-        {
-          text: "Cobrar",
-          onPress: async () => {
-            setIsPaying(true);
-            try {
-              await SalesService.markSaleAsPaid(saleId);
-              onUpdated();
-              onClose();
-            } catch (err) {
-              Alert.alert("Error", "No se pudo actualizar la venta.");
-            } finally {
-              setIsPaying(false);
-            }
-          },
-        },
-      ],
-    );
+    try {
+      const shift = await CashierService.getCurrentShift();
+      if (!shift) {
+        Alert.alert("Abre caja primero", "Abre un turno para cobrar fiados.");
+        return;
+      }
+    } catch (err) {
+      Alert.alert(
+        "Error",
+        "No se pudo verificar el turno de caja. " + (err as Error).message,
+      );
+      return;
+    }
+
+    const payWithMethod = async (method: "efectivo" | "nequi") => {
+      setIsPaying(true);
+      try {
+        await SalesService.markSaleAsPaid(saleId, method);
+        onUpdated();
+        onClose();
+      } catch (err) {
+        const message = (err as Error).message;
+        Alert.alert(
+          message === "Abre caja primero" ? message : "Error",
+          message || "No se pudo actualizar la venta.",
+        );
+      } finally {
+        setIsPaying(false);
+      }
+    };
+
+    Alert.alert("Cobrar venta", "Selecciona el método de pago.", [
+      { text: "Cancelar", style: "cancel" },
+      {
+        text: "Efectivo",
+        onPress: () => void payWithMethod("efectivo"),
+      },
+      {
+        text: "Nequi",
+        onPress: () => void payWithMethod("nequi"),
+      },
+    ]);
   };
 
   const startEditing = async () => {
@@ -338,10 +366,9 @@ export default function SaleDetailModal({
   };
 
   // Total calculado: precio unitario × cantidad
-  const editedTotal = editedItems.reduce(
-    (sum, p) => sum + p.price * p.quantity,
-    0,
-  );
+  const editedTotal =
+    editedItems.reduce((sum, p) => sum + p.price * p.quantity, 0) +
+    (sale?.delivery_fee ?? 0);
 
   const updateItemPrice = (
     item_id: string,
@@ -818,6 +845,28 @@ export default function SaleDetailModal({
                     )}
                   </Pressable>
                 </>
+              )}
+              {!isEditing && (
+                <Pressable
+                  onPress={async () => {
+                    if (!delivery) return;
+                    await Clipboard.setStringAsync(
+                      await DeliveriesService.buildMessage(delivery),
+                    );
+                    Alert.alert("Copiado", "Pégalo en WhatsApp.");
+                  }}
+                  disabled={!delivery}
+                  style={{
+                    backgroundColor: C.card,
+                    borderRadius: 20,
+                    padding: 10,
+                    borderWidth: 1,
+                    borderColor: delivery ? "#a855f7" : C.line,
+                    opacity: delivery ? 1 : 0.4,
+                  }}
+                >
+                  <Ionicons name="logo-whatsapp" size={18} color="#25D366" />
+                </Pressable>
               )}
               <Pressable
                 onPress={isEditing ? cancelEditing : onClose}
@@ -1535,9 +1584,11 @@ export default function SaleDetailModal({
                         >
                           {sale.status === "cancelled"
                             ? "ANULADO"
-                            : sale.is_debt
-                              ? "FIADO"
-                              : "PAGADO"}
+                            : sale.payment_method === "contraentrega"
+                              ? "CONTRAENTREGA"
+                              : sale.is_debt
+                                ? "FIADO"
+                                : "PAGADO"}
                         </Text>
                       </View>
                     </View>

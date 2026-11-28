@@ -13,16 +13,18 @@ import { useSales } from "../hooks/useSales";
 import HeaderTabs from "@/src/shared/components/HeaderTabs";
 import SalesHeader from "./SalesHeader";
 import { C } from "@/src/core/theme/palette";
+import { useUserRole } from "@/src/shared/hooks/useUserRole";
 
 interface SalesScreenProps {
-  onChangeTab: (tab: "Ventas" | "Ordenes") => void;
-  activeTab: "Ventas" | "Ordenes";
+  onChangeTab: (tab: "Ventas" | "Ordenes" | "Domicilios") => void;
+  activeTab: "Ventas" | "Ordenes" | "Domicilios";
 }
 
 export default function SalesScreen({
   onChangeTab,
   activeTab,
 }: SalesScreenProps) {
+  const { role } = useUserRole();
   const {
     sales,
     scopedSales,
@@ -58,7 +60,11 @@ export default function SalesScreen({
   return (
     <View className="flex-1" style={{ backgroundColor: C.bg }}>
       <HeaderTabs
-        tabs={["Ventas", "Ordenes"]}
+        tabs={
+          role === "admin" || role === "cashier"
+            ? ["Ventas", "Ordenes", "Domicilios"]
+            : ["Ventas", "Ordenes"]
+        }
         activeTab={activeTab}
         onChangeTab={onChangeTab}
       />

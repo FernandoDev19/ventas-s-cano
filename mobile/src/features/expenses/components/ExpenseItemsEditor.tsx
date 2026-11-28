@@ -5,12 +5,14 @@ import { Image, Pressable, Switch, Text, TextInput, View } from "react-native";
 import SheetModal from "@/src/shared/components/ui/SheetModal";
 import { priceFormat } from "@/src/shared/helpers/price-format.helper";
 import { ProductType } from "@/src/features/inventory/types/product.type";
-import { ExpenseItemType } from "../types/expense.type";
+import { RecipeType } from "@/src/features/recipes/types/recipe.type";
+import { ExpenseItemType, ExpenseKind } from "../types/expense.type";
 import { C } from "@/src/core/theme/palette";
 
 export type ExpenseRow = {
   key: string;
   product_id: string | null;
+  recipe_id: string | null;
   name: string;
   qty: string;
   cost: string;
@@ -29,6 +31,7 @@ export const rowsToItems = (rows: ExpenseRow[]): ExpenseItemType[] =>
     .filter((r) => r.name.trim() && toQty(r.qty) > 0)
     .map((r) => ({
       product_id: r.product_id,
+      recipe_id: r.recipe_id,
       name: r.name.trim(),
       quantity: toQty(r.qty),
       unit_cost: toMoney(r.cost),
@@ -39,6 +42,8 @@ type Props = {
   rows: ExpenseRow[];
   onChange: (rows: ExpenseRow[]) => void;
   products: ProductType[];
+  recipes: RecipeType[];
+  mode: ExpenseKind;
   allowProducts: boolean; // false en inversión: solo ítems libres
 };
 
@@ -46,10 +51,15 @@ export default function ExpenseItemsEditor({
   rows,
   onChange,
   products,
+  recipes,
+  mode,
   allowProducts,
 }: Props) {
   const [showPicker, setShowPicker] = useState(false);
   const [search, setSearch] = useState("");
+  const [pickerTab, setPickerTab] = useState<"products" | "recipes">(
+    "products",
+  );
 
   const patch = (key: string, p: Partial<ExpenseRow>) =>
     onChange(rows.map((r) => (r.key === key ? { ...r, ...p } : r)));
@@ -64,10 +74,34 @@ export default function ExpenseItemsEditor({
         {
           key: newKey(),
           product_id: prod.id,
+          recipe_id: null,
           name: prod.name,
           qty: "1",
-          cost: "",
+          cost: String(prod.cost ?? 0),
           add_to_stock: true,
+        },
+      ]);
+    }
+    setShowPicker(false);
+    setSearch("");
+  };
+
+  const addRecipe = (recipe: RecipeType) => {
+    if (!recipe.id) return;
+    const existing = rows.find((r) => r.recipe_id === recipe.id);
+    if (existing) {
+      patch(existing.key, { qty: String(toQty(existing.qty) + 1) });
+    } else {
+      onChange([
+        ...rows,
+        {
+          key: newKey(),
+          product_id: null,
+          recipe_id: recipe.id,
+          name: recipe.name,
+          qty: "1",
+          cost: String(recipe.cost ?? 0),
+          add_to_stock: false,
         },
       ]);
     }
@@ -81,6 +115,7 @@ export default function ExpenseItemsEditor({
       {
         key: newKey(),
         product_id: null,
+        recipe_id: null,
         name: "",
         qty: "1",
         cost: "",
@@ -88,8 +123,11 @@ export default function ExpenseItemsEditor({
       },
     ]);
 
-  const filtered = products.filter((p) =>
+  const filteredProducts = products.filter((p) =>
     p.name.toLowerCase().includes(search.toLowerCase()),
+  );
+  const filteredRecipes = recipes.filter((r) =>
+    r.name.toLowerCase().includes(search.toLowerCase()),
   );
 
   const smallInput = {
@@ -126,7 +164,10 @@ export default function ExpenseItemsEditor({
         <View style={{ flexDirection: "row", gap: 8 }}>
           {allowProducts && (
             <Pressable
-              onPress={() => setShowPicker(true)}
+              onPress={() => {
+                setPickerTab("products");
+                setShowPicker(true);
+              }}
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -213,7 +254,7 @@ export default function ExpenseItemsEditor({
                     marginBottom: 8,
                   }}
                 >
-                  {r.product_id ? (
+                  {r.product_id || r.recipe_id ? (
                     <Text
                       style={{
                         color: C.text,
@@ -279,6 +320,10 @@ export default function ExpenseItemsEditor({
                     <TextInput
                       value={r.cost}
                       onChangeText={(t) => patch(r.key, { cost: t })}
+                      editable={
+                        !(r.product_id || r.recipe_id) ||
+                        (mode === "operativo" && r.add_to_stock)
+                      }
                       keyboardType="numeric"
                       placeholder="Costo unit."
                       placeholderTextColor={C.faint}
@@ -297,7 +342,7 @@ export default function ExpenseItemsEditor({
                   </Text>
                 </View>
 
-                {r.product_id && (
+                {r.product_id && mode !== "consumo" && !r.recipe_id && (
                   <View
                     style={{
                       flexDirection: "row",
@@ -326,12 +371,47 @@ export default function ExpenseItemsEditor({
       <SheetModal
         visible={showPicker}
         onClose={() => setShowPicker(false)}
-        title="Seleccionar producto"
+        title="Seleccionar ítem"
       >
+        <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+          {(
+            [
+              ["products", "Productos"],
+              ["recipes", "Recetas"],
+            ] as const
+          ).map(([tab, label]) => {
+            const active = pickerTab === tab;
+            return (
+              <Pressable
+                key={tab}
+                onPress={() => setPickerTab(tab)}
+                style={{
+                  flex: 1,
+                  alignItems: "center",
+                  paddingVertical: 10,
+                  borderRadius: 10,
+                  backgroundColor: active ? "#ff5722" : C.card,
+                  borderWidth: 1,
+                  borderColor: active ? "#ff5722" : C.line,
+                }}
+              >
+                <Text
+                  style={{
+                    color: active ? "#fff" : C.soft,
+                    fontWeight: "700",
+                  }}
+                >
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
         <TextInput
+          autoFocus
           value={search}
           onChangeText={setSearch}
-          placeholder="Buscar producto..."
+          placeholder={`Buscar ${pickerTab === "products" ? "producto" : "receta"}...`}
           placeholderTextColor={C.faint}
           style={{
             backgroundColor: C.card,
@@ -345,46 +425,97 @@ export default function ExpenseItemsEditor({
           }}
         />
         <View style={{ gap: 8, paddingBottom: 16 }}>
-          {filtered.map((p) => {
-            const inList = rows.some((r) => r.product_id === p.id);
-            return (
-              <Pressable
-                key={p.id}
-                onPress={() => addProduct(p)}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                  padding: 12,
-                  borderRadius: 12,
-                  backgroundColor: C.card,
-                  borderWidth: 1,
-                  borderColor: inList ? "#ff5722" : C.line,
-                }}
-              >
-                <Image
-                  source={
-                    p.image_url
-                      ? { uri: p.image_url }
-                      : require("@/assets/images/default-food.png")
-                  }
-                  style={{ width: 40, height: 40, borderRadius: 8 }}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: C.text, fontWeight: "600" }}>
-                    {p.name}
-                  </Text>
-                  <Text style={{ color: C.muted, fontSize: 14 }}>
-                    Stock actual: {p.stock}
-                  </Text>
-                </View>
-                {inList && (
-                  <Ionicons name="checkmark-circle" size={20} color="#ff5722" />
-                )}
-              </Pressable>
-            );
-          })}
-          {filtered.length === 0 && (
+          {pickerTab === "products" &&
+            filteredProducts.map((p) => {
+              const inList = rows.some((r) => r.product_id === p.id);
+              return (
+                <Pressable
+                  key={p.id}
+                  onPress={() => addProduct(p)}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                    padding: 12,
+                    borderRadius: 12,
+                    backgroundColor: C.card,
+                    borderWidth: 1,
+                    borderColor: inList ? "#ff5722" : C.line,
+                  }}
+                >
+                  <Image
+                    source={
+                      p.image_url
+                        ? { uri: p.image_url }
+                        : require("@/assets/images/default-food.png")
+                    }
+                    style={{ width: 40, height: 40, borderRadius: 8 }}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: C.text, fontWeight: "600" }}>
+                      {p.name}
+                    </Text>
+                    <Text style={{ color: C.muted, fontSize: 14 }}>
+                      Stock actual: {p.stock}
+                    </Text>
+                  </View>
+                  {inList && (
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={20}
+                      color="#ff5722"
+                    />
+                  )}
+                </Pressable>
+              );
+            })}
+          {pickerTab === "recipes" &&
+            filteredRecipes.map((r) => {
+              const inList = rows.some((row) => row.recipe_id === r.id);
+              return (
+                <Pressable
+                  key={r.id ?? r.name}
+                  onPress={() => addRecipe(r)}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                    padding: 12,
+                    borderRadius: 12,
+                    backgroundColor: C.card,
+                    borderWidth: 1,
+                    borderColor: inList ? "#ff5722" : C.line,
+                  }}
+                >
+                  <Image
+                    source={
+                      r.image_url
+                        ? { uri: r.image_url }
+                        : require("@/assets/images/default-food.png")
+                    }
+                    style={{ width: 40, height: 40, borderRadius: 8 }}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: C.text, fontWeight: "600" }}>
+                      {r.name}
+                    </Text>
+                    <Text style={{ color: C.muted, fontSize: 14 }}>
+                      Costo: {priceFormat(r.cost ?? 0)}
+                    </Text>
+                  </View>
+                  {inList && (
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={20}
+                      color="#ff5722"
+                    />
+                  )}
+                </Pressable>
+              );
+            })}
+          {(pickerTab === "products"
+            ? filteredProducts.length
+            : filteredRecipes.length) === 0 && (
             <Text
               style={{ color: C.faint, textAlign: "center", marginTop: 16 }}
             >

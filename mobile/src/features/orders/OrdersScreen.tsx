@@ -15,10 +15,11 @@ import { OrderStatusTabType } from "./types/status-tab.type";
 import { useUserRole } from "@/src/shared/hooks/useUserRole";
 import { OrderCardKDS } from "./components/OrderCardKDS";
 import { C, lazy } from "@/src/core/theme/palette";
+import ChoiceSheet from "@/src/shared/components/ui/ChoiceSheet";
 
 interface Props {
-  onChangeTab?: (tab: "Ventas" | "Ordenes") => void;
-  activeGTab?: "Ventas" | "Ordenes";
+  onChangeTab?: (tab: "Ventas" | "Ordenes" | "Domicilios") => void;
+  activeGTab?: "Ventas" | "Ordenes" | "Domicilios";
 }
 
 const STATUS_META: Record<string, { label: string; color: string }> = lazy(
@@ -45,6 +46,9 @@ export default function OrdersScreen({ onChangeTab, activeGTab }: Props) {
     abrirWhatsAppCliente,
     handlePrintCashierTicket,
     cargarOrdenes,
+    confirmAccept,
+    acceptTarget,
+    setAcceptTarget,
   } = useOrders(role || "cashier");
 
   if (loadingRole) {
@@ -59,9 +63,33 @@ export default function OrdersScreen({ onChangeTab, activeGTab }: Props) {
 
   return (
     <View className="flex-1 bg-[#f2f2f4] dark:bg-background">
+      <ChoiceSheet
+        visible={!!acceptTarget}
+        title="Método de pago"
+        options={[
+          { label: "💵 Efectivo", value: "efectivo" },
+          { label: "📱 Nequi", value: "nequi" },
+          { label: "🏦 Transferencia", value: "transferencia" },
+          { label: "📝 Fiar", value: "deuda" },
+          ...(acceptTarget?.delivery_type === "domicilio"
+            ? [{ label: "🚚 Contraentrega", value: "contraentrega" }]
+            : []),
+        ]}
+        onSelect={(value) => {
+          if (acceptTarget) {
+            void confirmAccept(acceptTarget, value as "efectivo" | "transferencia" | "nequi" | "deuda" | "contraentrega");
+          }
+          setAcceptTarget(null);
+        }}
+        onClose={() => setAcceptTarget(null)}
+      />
       {userRole !== "kitchen" && (
         <HeaderTabs
-          tabs={["Ventas", "Ordenes"]}
+          tabs={
+            userRole === "admin" || userRole === "cashier"
+              ? ["Ventas", "Ordenes", "Domicilios"]
+              : ["Ventas", "Ordenes"]
+          }
           activeTab={activeGTab}
           onChangeTab={(tab) => onChangeTab?.(tab as "Ventas" | "Ordenes")}
         />

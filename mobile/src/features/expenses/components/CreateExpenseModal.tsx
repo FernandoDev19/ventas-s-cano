@@ -14,6 +14,9 @@ import CategoriesModal from "../../categories/components/CategoriesModal";
 import { CategoryType } from "../../categories/types/category.type";
 import { ProductsService } from "../../inventory/services/products.service";
 import { ProductType } from "../../inventory/types/product.type";
+import { RecipesService } from "../../recipes/services/recipes.service";
+import { RecipeType } from "../../recipes/types/recipe.type";
+import { CashierService } from "../../cashier/services/cashier.service";
 import SupplierPicker from "../../suppliers/components/SupplierPicker";
 import { SuppliersService } from "../../suppliers/services/suppliers.service";
 import { SupplierType } from "../../suppliers/types/supplier.type";
@@ -86,6 +89,7 @@ export default function CreateExpenseModal({
   const [showCats, setShowCats] = useState(false);
 
   const [products, setProducts] = useState<ProductType[]>([]);
+  const [recipes, setRecipes] = useState<RecipeType[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierType[]>([]);
 
   useEffect(() => {
@@ -103,6 +107,7 @@ export default function CreateExpenseModal({
     setDate(toLocalDateStr());
     setNotes("");
     ProductsService.getProducts().then(setProducts).catch(console.error);
+    RecipesService.getAll().then(setRecipes).catch(console.error);
     SuppliersService.getAll().then(setSuppliers).catch(console.error);
   }, [visible]);
 
@@ -117,12 +122,20 @@ export default function CreateExpenseModal({
 
   const handleSave = async () => {
     const items = rowsToItems(rows);
+    if (kind === "consumo" && items.length === 0)
+      return Alert.alert(
+        "Faltan ítems",
+        "Agrega al menos un ítem para registrar comida de personal.",
+      );
+
     const parsedAmount = hasItems
       ? itemsTotal
       : Number(amount.replace(/[^0-9]/g, ""));
     const finalDescription =
       description.trim() ||
-      (items.length
+      (kind === "consumo"
+        ? "Comida de personal"
+        : items.length
         ? `Compra: ${items
             .slice(0, 3)
             .map((i) => i.name)
@@ -139,7 +152,7 @@ export default function CreateExpenseModal({
         "Monto inválido",
         hasItems ? "Ponle costo a los ítems." : "Ingresa un monto mayor a 0.",
       );
-    if (!isPaid && !supplierId)
+    if (kind !== "consumo" && !isPaid && !supplierId)
       return Alert.alert(
         "Falta proveedor",
         "Para dejar un gasto por pagar, selecciona el proveedor.",
@@ -147,6 +160,14 @@ export default function CreateExpenseModal({
 
     setIsSaving(true);
     try {
+      if (kind === "consumo" && !(await CashierService.getCurrentShift())) {
+        Alert.alert(
+          "Abre caja primero",
+          "Abre un turno de caja para registrar comida de personal.",
+        );
+        return;
+      }
+
       await ExpensesService.createExpense({
         description: finalDescription,
         amount: parsedAmount,
@@ -154,11 +175,13 @@ export default function CreateExpenseModal({
         date: parseLocalDate(date),
         notes: notes.trim(),
         kind,
-        supplier_id: supplierId,
-        payment_method: isPaid ? method : null,
-        invoice_number: invoice.trim() || null,
-        is_paid: isPaid ? 1 : 0,
-        due_date: isPaid ? null : dueDate,
+        supplier_id: kind === "consumo" ? null : supplierId,
+        payment_method:
+          kind === "consumo" || !isPaid ? null : method,
+        invoice_number:
+          kind === "consumo" ? null : invoice.trim() || null,
+        is_paid: kind === "consumo" || isPaid ? 1 : 0,
+        due_date: kind === "consumo" || isPaid ? null : dueDate,
         items,
       });
       onCreated();
@@ -183,7 +206,7 @@ export default function CreateExpenseModal({
     >
       {/* Tipo */}
       <View style={{ flexDirection: "row", gap: 8, marginBottom: 16 }}>
-        {(["operativo", "inversion"] as const).map((k) => (
+        {(["operativo", "inversion", "consumo"] as const).map((k) => (
           <Pressable
             key={k}
             onPress={() => setKind(k)}
@@ -192,20 +215,30 @@ export default function CreateExpenseModal({
             <Text
               style={{ color: kind === k ? "#fff" : C.soft, fontWeight: "700" }}
             >
-              {k === "operativo" ? "Gasto operativo" : "Inversión"}
+              {k === "operativo"
+                ? "Gasto operativo"
+                : k === "inversion"
+                  ? "Inversión"
+                  : "Comida personal"}
             </Text>
           </Pressable>
         ))}
       </View>
 
       <FormField
-        label={hasItems ? "Descripción (opcional)" : "Descripción"}
+        label={
+          hasItems || kind === "consumo"
+            ? "Descripción (opcional)"
+            : "Descripción"
+        }
         value={description}
         onChangeText={setDescription}
         placeholder={
           kind === "inversion"
             ? "Ej. Freidora industrial"
-            : "Ej. Compra de pollos"
+            : kind === "consumo"
+              ? "Comida de personal"
+              : "Ej. Compra de pollos"
         }
       />
 
@@ -213,10 +246,12 @@ export default function CreateExpenseModal({
         rows={rows}
         onChange={setRows}
         products={products}
-        allowProducts={kind === "operativo"}
+        recipes={recipes}
+        mode={kind}
+        allowProducts={kind !== "inversion"}
       />
 
-      {hasItems ? (
+      {hasItems || kind === "consumo" ? (
         <View
           style={{
             backgroundColor: C.card,
@@ -287,80 +322,84 @@ export default function CreateExpenseModal({
         onClose={() => setShowCats(false)}
       />
 
-      <SupplierPicker
-        suppliers={suppliers}
-        selectedId={supplierId}
-        onSelect={setSupplierId}
-      />
-
-      <FormField
-        label="N° de factura (opcional)"
-        value={invoice}
-        onChangeText={setInvoice}
-        placeholder="Ej. FV-1234"
-      />
-
-      {/* Pago */}
-      <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "space-between",
-          alignItems: "center",
-          backgroundColor: C.card,
-          borderRadius: 14,
-          padding: 14,
-          borderWidth: 1,
-          borderColor: C.line,
-          marginBottom: 16,
-        }}
-      >
-        <View style={{ flex: 1, marginRight: 12 }}>
-          <Text style={{ color: C.text, fontWeight: "700" }}>
-            {isPaid ? "Pagado" : "Por pagar (a crédito)"}
-          </Text>
-          <Text style={{ color: C.muted, fontSize: 14, marginTop: 2 }}>
-            {isPaid
-              ? "Ya salió el dinero"
-              : "Queda como deuda con el proveedor"}
-          </Text>
-        </View>
-        <Switch
-          value={isPaid}
-          onValueChange={setIsPaid}
-          trackColor={{ false: "#f59e0b55", true: "#22c55e55" }}
-          thumbColor={isPaid ? "#22c55e" : "#f59e0b"}
-        />
-      </View>
-
-      {isPaid ? (
+      {kind !== "consumo" && (
         <>
-          <Label>Método de pago</Label>
-          <View style={{ flexDirection: "row", gap: 8, marginBottom: 16 }}>
-            {METHODS.map((m) => (
-              <Pressable
-                key={m.value}
-                onPress={() => setMethod(m.value)}
-                style={chip(method === m.value)}
-              >
-                <Text
-                  style={{
-                    color: method === m.value ? "#fff" : C.soft,
-                    fontWeight: "700",
-                    fontSize: 14,
-                  }}
-                >
-                  {m.label}
-                </Text>
-              </Pressable>
-            ))}
+          <SupplierPicker
+            suppliers={suppliers}
+            selectedId={supplierId}
+            onSelect={setSupplierId}
+          />
+
+          <FormField
+            label="N° de factura (opcional)"
+            value={invoice}
+            onChangeText={setInvoice}
+            placeholder="Ej. FV-1234"
+          />
+
+          {/* Pago */}
+          <View
+            style={{
+              flexDirection: "row",
+              justifyContent: "space-between",
+              alignItems: "center",
+              backgroundColor: C.card,
+              borderRadius: 14,
+              padding: 14,
+              borderWidth: 1,
+              borderColor: C.line,
+              marginBottom: 16,
+            }}
+          >
+            <View style={{ flex: 1, marginRight: 12 }}>
+              <Text style={{ color: C.text, fontWeight: "700" }}>
+                {isPaid ? "Pagado" : "Por pagar (a crédito)"}
+              </Text>
+              <Text style={{ color: C.muted, fontSize: 14, marginTop: 2 }}>
+                {isPaid
+                  ? "Ya salió el dinero"
+                  : "Queda como deuda con el proveedor"}
+              </Text>
+            </View>
+            <Switch
+              value={isPaid}
+              onValueChange={setIsPaid}
+              trackColor={{ false: "#f59e0b55", true: "#22c55e55" }}
+              thumbColor={isPaid ? "#22c55e" : "#f59e0b"}
+            />
           </View>
+
+          {isPaid ? (
+            <>
+              <Label>Método de pago</Label>
+              <View style={{ flexDirection: "row", gap: 8, marginBottom: 16 }}>
+                {METHODS.map((m) => (
+                  <Pressable
+                    key={m.value}
+                    onPress={() => setMethod(m.value)}
+                    style={chip(method === m.value)}
+                  >
+                    <Text
+                      style={{
+                        color: method === m.value ? "#fff" : C.soft,
+                        fontWeight: "700",
+                        fontSize: 14,
+                      }}
+                    >
+                      {m.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>
+          ) : (
+            <DateField
+              label="Fecha límite de pago"
+              value={dueDate}
+              onChange={setDueDate}
+            />
+          )}
         </>
-      ) : (
-        <DateField
-          label="Fecha límite de pago"
-          value={dueDate}
-          onChange={setDueDate}
-        />
       )}
 
       <FormField

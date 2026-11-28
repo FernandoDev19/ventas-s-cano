@@ -90,6 +90,80 @@ export function normalizePhone(phone: string): string {
   return digits;
 }
 
+const PAY_LABEL: Record<string, string> = {
+  efectivo: "Efectivo",
+  cash: "Efectivo",
+  nequi: "Nequi",
+  card: "Tarjeta",
+  transferencia: "Transferencia",
+};
+
+const isCash = (m?: string) =>
+  ["cash", "efectivo"].includes((m ?? "").toLowerCase());
+
+export function buildDeliveryMessage(p: {
+  code: string;
+  customerName: string;
+  phone?: string;
+  address: string;
+  neighborhood?: string;
+  items: { name: string; quantity: number; price: number }[];
+  fee: number;
+  tip: number;
+  total: number;
+  collectMode: "pagado" | "contraentrega" | "fiado";
+  payMethod?: string;
+  cashGiven?: number;
+  note?: string;
+}): string {
+  const $ = (n: number) => `$${n.toLocaleString("es-CO")}`;
+  const contra = p.collectMode === "contraentrega";
+  const toCollect = (contra ? p.total : 0) + p.tip;
+  const method =
+    PAY_LABEL[(p.payMethod ?? "").toLowerCase()] ??
+    p.payMethod ??
+    "";
+  const pay = contra
+    ? `Contraentrega · ${method}`
+    : p.collectMode === "fiado"
+      ? "Fiado (queda por cobrar)"
+      : `Pagado · ${method}`;
+  const L = [
+    `🛵 *DOMICILIO #${p.code}*`,
+    `👤 ${p.customerName}`,
+  ];
+
+  if (p.phone) {
+    L.push(`📞 ${p.phone} · https://wa.me/${normalizePhone(p.phone)}`);
+  }
+  L.push(
+    `📍 ${p.address}${p.neighborhood ? ` (${p.neighborhood})` : ""}`,
+    "─────────────────",
+  );
+  p.items.forEach((i) => {
+    L.push(`• ${i.quantity}x ${i.name} — ${$(i.price * i.quantity)}`);
+  });
+  L.push(
+    "─────────────────",
+    `Subtotal: ${$(p.total - p.fee)}`,
+    `Envío: ${$(p.fee)}`,
+    `💰 *TOTAL: ${$(p.total)}*`,
+  );
+  if (p.tip > 0) L.push(`🙏 Propina: ${$(p.tip)}`);
+  L.push(`💳 ${pay}`, `➡️ *A COBRAR: ${$(toCollect)}*`);
+
+  if (
+    toCollect > 0 &&
+    isCash(p.payMethod) &&
+    p.cashGiven &&
+    p.cashGiven >= toCollect
+  ) {
+    L.push(`💵 Paga con ${$(p.cashGiven)} → vuelto ${$(p.cashGiven - toCollect)}`);
+  }
+  if (p.note) L.push(`📝 ${p.note}`);
+  return L.join("\n");
+}
+
 /**
  * Abre WhatsApp con un mensaje de factura.
  * Retorna false si no hay teléfono o falla la apertura.

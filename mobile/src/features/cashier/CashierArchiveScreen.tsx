@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Modal,
   TextInput,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -24,10 +25,36 @@ type CalculatedTotals = Awaited<
   >
 >;
 
+type ClosedShiftSummary = {
+  expectedCash?: number;
+  expectedNequi?: number;
+  expectedTotal?: number;
+  fiadoPending?: number;
+  inRoute?: number;
+  actual?: { cash?: number; nequi?: number };
+  dCash?: number;
+  dNequi?: number;
+};
+
+const parseShiftSummary = (summary?: string): ClosedShiftSummary | null => {
+  if (!summary) return null;
+  try {
+    const parsed: unknown = JSON.parse(summary);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      return null;
+    return parsed as ClosedShiftSummary;
+  } catch (err) {
+    console.error("No se pudo leer el resumen del turno:", err);
+    return null;
+  }
+};
+
+const n = (s: string) => Number(s.replace(/[^0-9]/g, "")) || 0;
+
 const Row = ({
   label,
   value,
-  color = "#fff",
+  color = C.text,
 }: {
   label: string;
   value: string;
@@ -49,6 +76,7 @@ export default function CashierArchiveScreen() {
   const {
     currentShift,
     movements,
+    shiftHistory,
     isLoading,
     openShift,
     addMovement,
@@ -60,31 +88,42 @@ export default function CashierArchiveScreen() {
   const [showMovementModal, setShowMovementModal] = useState(false);
   const [showCloseModal, setShowCloseModal] = useState(false);
   const [totals, setTotals] = useState<CalculatedTotals | null>(null);
-  const [actualAmount, setActualAmount] = useState("");
+  const [cashCount, setCashCount] = useState("");
+  const [nequiCount, setNequiCount] = useState("");
   const [isClosing, setIsClosing] = useState(false);
+  const dCash = totals ? n(cashCount) - totals.expectedCash : null;
+  const dNequi = totals ? n(nequiCount) - totals.expectedNequi : null;
+  const closedShifts = shiftHistory.filter((shift) => shift.status === "closed");
 
   useEffect(() => {
     if (currentShift && currentShift.status === "open") {
       calculateTotals().then(setTotals);
+    } else {
+      setTotals(null);
     }
   }, [currentShift, movements, calculateTotals]);
 
   const handleCloseShift = async () => {
-    const parsed = parseFloat(actualAmount.replace(/,/g, ""));
-    if (!parsed || parsed < 0) {
-      Alert.alert("Monto inválido", "Ingresa el monto real de caja");
+    if (!totals) {
+      Alert.alert("Espera un momento", "El arqueo aún se está calculando.");
       return;
     }
 
     setIsClosing(true);
     try {
-      const expected = totals?.expectedTotal || 0;
-      await closeShift(parsed);
-      setActualAmount("");
+      const closed = await closeShift({
+        cash: n(cashCount),
+        nequi: n(nequiCount),
+      });
+      if (!closed) return;
+      setCashCount("");
+      setNequiCount("");
       setShowCloseModal(false);
       Alert.alert(
         "Turno Cerrado",
-        `Diferencia: ${priceFormat(parsed - expected)}`,
+        totals.inRoute > 0
+          ? `Diferencia: ${priceFormat(closed.difference ?? 0)}\nHay ${priceFormat(totals.inRoute)} en domicilios en ruta pendientes. Entrarán al turno donde se liquiden.`
+          : `Diferencia: ${priceFormat(closed.difference ?? 0)}`,
       );
     } finally {
       setIsClosing(false);
@@ -142,28 +181,6 @@ export default function CashierArchiveScreen() {
                 </Text>
               </View>
 
-              <Text
-                style={{
-                  color: C.muted,
-                  fontSize: 12,
-                  textTransform: "uppercase",
-                  letterSpacing: 1,
-                  marginBottom: 4,
-                }}
-              >
-                Base de Caja
-              </Text>
-              <Text
-                style={{
-                  color: C.text,
-                  fontSize: 28,
-                  fontWeight: "900",
-                  marginBottom: 16,
-                }}
-              >
-                {priceFormat(currentShift.opening_balance)}
-              </Text>
-
               {/* Totales */}
               {totals && (
                 <View
@@ -175,52 +192,71 @@ export default function CashierArchiveScreen() {
                   }}
                 >
                   <Row
-                    label="Ventas en efectivo:"
-                    value={priceFormat(totals.salesTotal)}
+                    label="Base:"
+                    value={priceFormat(totals.openingBalance)}
                   />
                   <Row
-                    label="Movimientos netos:"
-                    value={`${totals.movementsNet >= 0 ? "+" : "-"}${priceFormat(Math.abs(totals.movementsNet))}`}
-                    color={totals.movementsNet >= 0 ? "#22c55e" : "#ef4444"}
+                    label="Ventas efectivo:"
+                    value={priceFormat(totals.cashSales)}
                   />
                   <Row
-                    label="Gastos:"
-                    value={`-${priceFormat(totals.expensesTotal)}`}
-                    color="#ef4444"
+                    label="Ventas Nequi:"
+                    value={priceFormat(totals.nequiSales)}
                   />
                   <Row
                     label="Otros medios (no entra a caja):"
                     value={priceFormat(totals.otherSales)}
                     color={C.muted}
                   />
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      justifyContent: "space-between",
-                      paddingTop: 8,
-                      borderTopWidth: 1,
-                      borderTopColor: C.line,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        color: C.soft,
-                        fontSize: 15,
-                        fontWeight: "700",
-                      }}
-                    >
-                      Esperado en caja:
-                    </Text>
-                    <Text
-                      style={{
-                        color: "#ff5722",
-                        fontSize: 18,
-                        fontWeight: "900",
-                      }}
-                    >
-                      {priceFormat(totals.expectedTotal)}
-                    </Text>
-                  </View>
+                  <Row
+                    label="Fiados del turno:"
+                    value={priceFormat(totals.fiadoPending)}
+                    color={C.muted}
+                  />
+                  <Row
+                    label="Domicilios en ruta (por cobrar):"
+                    value={priceFormat(totals.inRoute)}
+                    color={C.muted}
+                  />
+                  <Row
+                    label="Movimientos efectivo:"
+                    value={`${totals.cashMovementsNet >= 0 ? "+" : "-"}${priceFormat(Math.abs(totals.cashMovementsNet))}`}
+                    color={totals.cashMovementsNet >= 0 ? "#22c55e" : "#ef4444"}
+                  />
+                  <Row
+                    label="Movimientos Nequi:"
+                    value={`${totals.nequiMovementsNet >= 0 ? "+" : "-"}${priceFormat(Math.abs(totals.nequiMovementsNet))}`}
+                    color={totals.nequiMovementsNet >= 0 ? "#22c55e" : "#ef4444"}
+                  />
+                  <Row
+                    label="Gastos en efectivo:"
+                    value={`-${priceFormat(totals.cashExpenses)}`}
+                    color="#ef4444"
+                  />
+                  <Row
+                    label="Gastos Nequi:"
+                    value={`-${priceFormat(totals.nequiExpenses)}`}
+                    color="#ef4444"
+                  />
+                  <Row
+                    label="Otros gastos:"
+                    value={`-${priceFormat(totals.otherExpenses)}`}
+                    color="#ef4444"
+                  />
+                  <Row
+                    label="Esperado efectivo:"
+                    value={priceFormat(totals.expectedCash)}
+                  />
+                  <Row
+                    label="Esperado Nequi:"
+                    value={priceFormat(totals.expectedNequi)}
+                    color={C.muted}
+                  />
+                  <Row
+                    label="Total esperado:"
+                    value={priceFormat(totals.expectedTotal)}
+                    color={C.soft}
+                  />
                 </View>
               )}
 
@@ -268,11 +304,6 @@ export default function CashierArchiveScreen() {
                     style={{ color: "#fff", fontWeight: "700", fontSize: 14 }}
                   >
                     Cerrar
-                  </Text>
-                  <Text
-                    style={{ color: C.soft, fontSize: 15, marginBottom: 12 }}
-                  >
-                    Esperado: {priceFormat(totals?.expectedTotal || 0)}
                   </Text>
                 </Pressable>
               </View>
@@ -383,6 +414,116 @@ export default function CashierArchiveScreen() {
             </Text>
           </Pressable>
         )}
+        <View
+          style={{
+            backgroundColor: C.card,
+            borderRadius: 16,
+            padding: 16,
+            marginTop: 16,
+          }}
+        >
+          <Text
+            style={{
+              color: C.text,
+              fontSize: 18,
+              fontWeight: "800",
+              marginBottom: 12,
+            }}
+          >
+            Turnos anteriores
+          </Text>
+          {closedShifts.length === 0 ? (
+            <Text style={{ color: C.muted, fontSize: 14 }}>
+              Aún no hay turnos cerrados.
+            </Text>
+          ) : (
+            closedShifts.map((shift) => {
+              const summary = parseShiftSummary(shift.summary);
+              const difference = shift.difference ?? 0;
+              return (
+                <View
+                  key={shift.id}
+                  style={{
+                    paddingVertical: 12,
+                    borderBottomWidth: 1,
+                    borderBottomColor: C.line,
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: C.text,
+                      fontWeight: "700",
+                      marginBottom: 8,
+                    }}
+                  >
+                    {parseLocalDate(shift.opening_date).toLocaleDateString(
+                      "es-CO",
+                    )}{" "}
+                    {shift.opening_time}
+                    {shift.closing_time ? ` · Cerró ${shift.closing_time}` : ""}
+                  </Text>
+                  {summary && (
+                    <>
+                      <Row
+                        label="Efectivo esperado:"
+                        value={priceFormat(summary.expectedCash ?? 0)}
+                      />
+                      <Row
+                        label="Efectivo contado:"
+                        value={priceFormat(summary.actual?.cash ?? 0)}
+                      />
+                      <Row
+                        label="Nequi esperado:"
+                        value={priceFormat(summary.expectedNequi ?? 0)}
+                      />
+                      <Row
+                        label="Nequi contado:"
+                        value={priceFormat(summary.actual?.nequi ?? 0)}
+                      />
+                      <Row
+                        label="Fiados del turno:"
+                        value={priceFormat(summary.fiadoPending ?? 0)}
+                      />
+                      <Row
+                        label="Domicilios en ruta (por cobrar):"
+                        value={priceFormat(summary.inRoute ?? 0)}
+                      />
+                      <Row
+                        label="Diferencia efectivo:"
+                        value={priceFormat(summary.dCash ?? 0)}
+                        color={
+                          (summary.dCash ?? 0) >= 0 ? "#22c55e" : "#ef4444"
+                        }
+                      />
+                      <Row
+                        label="Diferencia Nequi:"
+                        value={priceFormat(summary.dNequi ?? 0)}
+                        color={
+                          (summary.dNequi ?? 0) >= 0 ? "#22c55e" : "#ef4444"
+                        }
+                      />
+                    </>
+                  )}
+                  <Row
+                    label="Total esperado:"
+                    value={priceFormat(
+                      summary?.expectedTotal ?? shift.expected_total ?? 0,
+                    )}
+                  />
+                  <Row
+                    label="Total contado:"
+                    value={priceFormat(shift.actual_total ?? 0)}
+                  />
+                  <Row
+                    label="Diferencia total:"
+                    value={priceFormat(difference)}
+                    color={difference >= 0 ? "#22c55e" : "#ef4444"}
+                  />
+                </View>
+              );
+            })
+          )}
+        </View>
       </View>
 
       {/* Modales */}
@@ -399,9 +540,17 @@ export default function CashierArchiveScreen() {
       />
 
       {/* Modal Cierre */}
-      {showCloseModal && (
+      <Modal
+        visible={showCloseModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!isClosing) setShowCloseModal(false);
+        }}
+      >
         <View
           style={{
+            flex: 1,
             backgroundColor: "rgba(0,0,0,0.6)",
             justifyContent: "center",
             alignItems: "center",
@@ -414,106 +563,205 @@ export default function CashierArchiveScreen() {
               borderRadius: 24,
               padding: 24,
               width: "100%",
+              maxHeight: "90%",
             }}
           >
-            <Text
-              style={{
-                color: C.text,
-                fontSize: 22,
-                fontWeight: "800",
-                marginBottom: 16,
-              }}
-            >
-              Cerrar Turno
-            </Text>
-
-            <Text
-              style={{
-                color: C.muted,
-                fontSize: 13,
-                textTransform: "uppercase",
-                letterSpacing: 1,
-                marginBottom: 6,
-              }}
-            >
-              Monto Real en Caja
-            </Text>
-            <View
-              style={{
-                backgroundColor: C.card,
-                borderRadius: 12,
-                paddingHorizontal: 14,
-                marginBottom: 24,
-                borderWidth: 1,
-                borderColor: C.line,
-                flexDirection: "row",
-                alignItems: "center",
-              }}
-            >
+            <ScrollView keyboardShouldPersistTaps="handled">
               <Text
                 style={{
-                  color: "#ff5722",
-                  fontSize: 18,
+                  color: C.text,
+                  fontSize: 22,
                   fontWeight: "800",
-                  marginRight: 4,
+                  marginBottom: 16,
                 }}
               >
-                $
+                Cerrar Turno
               </Text>
-              <TextInput
-                placeholder="0"
-                placeholderTextColor={C.faint}
-                value={actualAmount}
-                onChangeText={setActualAmount}
-                keyboardType="numeric"
-                style={{ color: C.text, fontSize: 18, flex: 1, height: 46 }}
-              />
-            </View>
 
-            <View style={{ flexDirection: "row", gap: 12 }}>
-              <Pressable
-                onPress={() => {
-                  setShowCloseModal(false);
-                  setActualAmount("");
-                }}
-                disabled={isClosing}
+              <Text
                 style={{
-                  flex: 1,
-                  backgroundColor: C.line,
-                  paddingVertical: 14,
-                  borderRadius: 12,
-                  alignItems: "center",
-                  opacity: isClosing ? 0.5 : 1,
+                  color: C.muted,
+                  fontSize: 13,
+                  textTransform: "uppercase",
+                  letterSpacing: 1,
+                  marginBottom: 6,
                 }}
               >
-                <Text style={{ color: C.text, fontWeight: "700" }}>
-                  Cancelar
+                Efectivo contado
+              </Text>
+              <View
+                style={{
+                  backgroundColor: C.card,
+                  borderRadius: 12,
+                  paddingHorizontal: 14,
+                  marginBottom: 16,
+                  borderWidth: 1,
+                  borderColor: C.line,
+                  flexDirection: "row",
+                  alignItems: "center",
+                }}
+              >
+                <Text
+                  style={{
+                    color: "#ff5722",
+                    fontSize: 18,
+                    fontWeight: "800",
+                    marginRight: 4,
+                  }}
+                >
+                  $
                 </Text>
-              </Pressable>
-              <Pressable
-                onPress={handleCloseShift}
-                disabled={isClosing}
+                <TextInput
+                  placeholder="0"
+                  placeholderTextColor={C.faint}
+                  value={cashCount}
+                  onChangeText={setCashCount}
+                  keyboardType="numeric"
+                  style={{ color: C.text, fontSize: 18, flex: 1, height: 46 }}
+                />
+              </View>
+
+              <Text
                 style={{
-                  flex: 1,
-                  backgroundColor: "#ff5722",
-                  paddingVertical: 14,
-                  borderRadius: 12,
-                  alignItems: "center",
-                  opacity: isClosing ? 0.5 : 1,
+                  color: C.muted,
+                  fontSize: 13,
+                  textTransform: "uppercase",
+                  letterSpacing: 1,
+                  marginBottom: 6,
                 }}
               >
-                {isClosing ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={{ color: "#fff", fontWeight: "800" }}>
-                    Cerrar
+                Nequi real
+              </Text>
+              <View
+                style={{
+                  backgroundColor: C.card,
+                  borderRadius: 12,
+                  paddingHorizontal: 14,
+                  marginBottom: 16,
+                  borderWidth: 1,
+                  borderColor: C.line,
+                  flexDirection: "row",
+                  alignItems: "center",
+                }}
+              >
+                <Text
+                  style={{
+                    color: "#ff5722",
+                    fontSize: 18,
+                    fontWeight: "800",
+                    marginRight: 4,
+                  }}
+                >
+                  $
+                </Text>
+                <TextInput
+                  placeholder="0"
+                  placeholderTextColor={C.faint}
+                  value={nequiCount}
+                  onChangeText={setNequiCount}
+                  keyboardType="numeric"
+                  style={{ color: C.text, fontSize: 18, flex: 1, height: 46 }}
+                />
+              </View>
+
+              {totals ? (
+                <View
+                  style={{
+                    backgroundColor: C.card,
+                    borderRadius: 12,
+                    padding: 14,
+                    marginBottom: 16,
+                  }}
+                >
+                  {totals.inRoute > 0 && (
+                    <View
+                      style={{
+                        backgroundColor: "#f59e0b18",
+                        borderWidth: 1,
+                        borderColor: "#f59e0b55",
+                        borderRadius: 10,
+                        padding: 10,
+                        marginBottom: 10,
+                      }}
+                    >
+                      <Text style={{ color: C.warnText, fontSize: 13, fontWeight: "700" }}>
+                        Hay {priceFormat(totals.inRoute)} en domicilios en ruta.
+                        {"\n"}Estos montos siguen pendientes y entran al turno donde se liquiden.
+                      </Text>
+                    </View>
+                  )}
+                  <Row
+                    label="Fiados del turno:"
+                    value={priceFormat(totals.fiadoPending)}
+                  />
+                  <Row
+                    label="Domicilios en ruta (por cobrar):"
+                    value={priceFormat(totals.inRoute)}
+                  />
+                  <Row
+                    label="Diferencia efectivo:"
+                    value={priceFormat(dCash ?? 0)}
+                    color={(dCash ?? 0) >= 0 ? "#22c55e" : "#ef4444"}
+                  />
+                  <Row
+                    label="Diferencia Nequi:"
+                    value={priceFormat(dNequi ?? 0)}
+                    color={(dNequi ?? 0) >= 0 ? "#22c55e" : "#ef4444"}
+                  />
+                </View>
+              ) : (
+                <ActivityIndicator
+                  color="#ff5722"
+                  style={{ marginBottom: 16 }}
+                />
+              )}
+
+              <View style={{ flexDirection: "row", gap: 12 }}>
+                <Pressable
+                  onPress={() => {
+                    setShowCloseModal(false);
+                    setCashCount("");
+                    setNequiCount("");
+                  }}
+                  disabled={isClosing}
+                  style={{
+                    flex: 1,
+                    backgroundColor: C.line,
+                    paddingVertical: 14,
+                    borderRadius: 12,
+                    alignItems: "center",
+                    opacity: isClosing ? 0.5 : 1,
+                  }}
+                >
+                  <Text style={{ color: C.text, fontWeight: "700" }}>
+                    Cancelar
                   </Text>
-                )}
-              </Pressable>
-            </View>
+                </Pressable>
+                <Pressable
+                  onPress={handleCloseShift}
+                  disabled={isClosing || !totals}
+                  style={{
+                    flex: 1,
+                    backgroundColor: "#ff5722",
+                    paddingVertical: 14,
+                    borderRadius: 12,
+                    alignItems: "center",
+                    opacity: isClosing || !totals ? 0.5 : 1,
+                  }}
+                >
+                  {isClosing ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={{ color: "#fff", fontWeight: "800" }}>
+                      Cerrar
+                    </Text>
+                  )}
+                </Pressable>
+              </View>
+            </ScrollView>
           </View>
         </View>
-      )}
+      </Modal>
     </ScrollView>
   );
 }

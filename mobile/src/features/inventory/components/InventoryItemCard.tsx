@@ -63,7 +63,7 @@ export default function InventoryItemCard({
               {item.name}
             </Text>
             <Text className="text-neutral-500 text-sm mt-0.5">
-              item.is_supply ? "No se vende" : `Precio ${priceFormat(item.price)} / unidad`
+              {item.is_supply ? "No se vende" : `Precio ${priceFormat(item.price)} / unidad`}
             </Text>
           </View>
         </View>

@@ -1,6 +1,7 @@
 export type SaleType = {
   id?: string;
   total: number;
+  delivery_fee?: number;
   note?: string;
   is_debt?: boolean;
   debt_amount?: number | null;

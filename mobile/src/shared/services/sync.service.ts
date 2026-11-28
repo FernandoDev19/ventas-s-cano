@@ -96,6 +96,7 @@ export const SyncService = {
         "cashier_shifts",
         "cash_movements",
         "sales",
+        "deliveries",
         "sale_products",
         "sale_recipes",
       ];
@@ -109,6 +110,7 @@ export const SyncService = {
       await SyncService.pushTable("clients");
       await SyncService.pushTable("recipes");
       await SyncService.pushTable("sales");
+      await SyncService.pushTable("deliveries");
       await SyncService.pushTable("sale_products");
       await SyncService.pushTable("sale_recipes");
       await SyncService.pushTable("recipe_ingredients");
@@ -320,7 +322,7 @@ export const SyncService = {
   forceRepush: async () => {
     const now = new Date().toISOString();
     for (const t of ["categories", "products", "recipes", "recipe_ingredients", "clients",
-      "sales", "sale_products", "sale_recipes", "expenses", "expense_items"]) {
+      "sales", "deliveries", "sale_products", "sale_recipes", "expenses", "expense_items"]) {
       DATABASE.db.runSync(`UPDATE ${t} SET sincronizado = 0, updated_at = ?`, [now]);
     }
     await SyncService.run();

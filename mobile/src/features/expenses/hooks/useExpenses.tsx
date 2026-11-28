@@ -5,14 +5,15 @@ import ExpensesService from "../services/expense.service";
 import { CategoriesService } from "../../categories/services/categories.service";
 import { Alert } from "react-native";
 import { useOnDataChanged } from "@/src/shared/hooks/useRealtimeSync";
+import { CashierService } from "../../cashier/services/cashier.service";
+
+export type ExpenseScope = "shift" | "history";
 
 export const useExpenses = () => {
   const [expenses, setExpenses] = useState<ExpenseType[]>([]);
   const [categories, setCategories] = useState<CategoryType[]>([]);
-  const [totalMonth, setTotalMonth] = useState(0);
-  const [byCategory, setByCategory] = useState<
-    { category: string; total: number }[]
-  >([]);
+  const [scope, setScope] = useState<ExpenseScope>("shift");
+  const [shiftId, setShiftId] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -22,21 +23,21 @@ export const useExpenses = () => {
   );
   const [selectedKind, setSelectedKind] = useState<"all" | ExpenseKind>("all");
 
-  useOnDataChanged(["expenses", "expense_items"], () => loadData(true))
+  useOnDataChanged(["expenses", "expense_items", "cashier_shifts"], () =>
+    loadData(true),
+  );
 
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const [expensesData, catsData, total, byCat] = await Promise.all([
+      const [expensesData, catsData, currentShift] = await Promise.all([
         ExpensesService.getAllExpenses(),
         CategoriesService.getAll(),
-        ExpensesService.getTotalExpenses(),
-        ExpensesService.getTotalByCategory(),
+        CashierService.getCurrentShift(),
       ]);
       setExpenses(expensesData);
       setCategories(catsData);
-      setTotalMonth(total);
-      setByCategory(byCat);
+      setShiftId(currentShift?.id ?? null);
     } catch (err) {
       console.error("Error loading expenses:", err);
     } finally {
@@ -67,7 +68,6 @@ export const useExpenses = () => {
             try {
               await ExpensesService.deleteExpense(expense.id);
               setExpenses((prev) => prev.filter((e) => e.id !== expense.id));
-              setTotalMonth((prev) => prev - expense.amount);
             } catch (e) {
               Alert.alert(
                 "No se pudo eliminar",
@@ -80,17 +80,41 @@ export const useExpenses = () => {
     );
   }, []);
 
-  const filteredExpenses = expenses.filter(
+  const scoped =
+    scope === "history"
+      ? expenses
+      : expenses.filter(
+          (expense) => shiftId !== null && expense.shift_id === shiftId,
+        );
+  const filteredExpenses = scoped.filter(
     (e) =>
       (selectedCategory === null || e.category_id === selectedCategory) &&
       (selectedKind === "all" || (e.kind ?? "operativo") === selectedKind),
   );
+  const totalScope = scoped.reduce((sum, expense) => sum + expense.amount, 0);
+  const categoryTotals = new Map<string, { category: string; total: number }>();
+  for (const expense of scoped) {
+    if (!expense.category_id) continue;
+    const category = categories.find((item) => item.id === expense.category_id);
+    if (!category) continue;
+    const existing = categoryTotals.get(expense.category_id);
+    categoryTotals.set(expense.category_id, {
+      category: category.name,
+      total: (existing?.total ?? 0) + expense.amount,
+    });
+  }
+  const byCategory = [...categoryTotals.values()].sort(
+    (a, b) => b.total - a.total,
+  );
 
   return {
     expenses,
+    scopedExpenses: scoped,
     categories,
-    totalMonth,
+    totalScope,
     byCategory,
+    scope,
+    setScope,
     selectedCategory,
     setSelectedCategory,
     isLoading,

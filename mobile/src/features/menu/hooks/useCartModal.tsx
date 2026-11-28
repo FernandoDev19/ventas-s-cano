@@ -21,6 +21,8 @@ import {
   buildInvoiceMessage,
   sendInvoiceViaWhatsApp,
 } from "@/src/shared/helpers/whatsapp.helper";
+import { DeliveriesService } from "../../deliveries/services/deliveries.service";
+import { CollectMode } from "../../deliveries/types/delivery.type";
 
 export const useCartModal = (onSaleCreated: () => void) => {
   const {
@@ -47,7 +49,16 @@ export const useCartModal = (onSaleCreated: () => void) => {
   >("comer_aqui");
   const [selectedTableId, setSelectedTableId] = useState<number | null>(null);
   const [deliveryAddress, setDeliveryAddress] = useState<string>("");
+  const [deliveryPhone, setDeliveryPhone] = useState<string>("");
+  const [deliveryHood, setDeliveryHood] = useState<string>("");
   const [cashReceived, setCashReceived] = useState<string>("");
+  const [deliveryFee, setDeliveryFee] = useState<number>(0);
+  const [tip, setTip] = useState<number>(0);
+  const [collectMode, setCollectMode] = useState<CollectMode>("pagado");
+
+  const isDomi = orderType === "domicilio";
+  const isCOD = isDomi && collectMode === "contraentrega";
+  const grandTotal = totalPrecio + (isDomi ? deliveryFee : 0);
 
   const [isDebt, setIsDebt] = useState(false);
   const [note, setNote] = useState("");
@@ -88,9 +99,9 @@ export const useCartModal = (onSaleCreated: () => void) => {
       TablesService.getAll()
         .then(setTables)
         .catch(() => {});
-      setAmountDebt(totalPrecio);
+      setAmountDebt(grandTotal);
     }
-  }, [modalVisible, totalPrecio]);
+  }, [modalVisible, grandTotal]);
 
   const buildSale = (): SaleType => {
     const noteParts: string[] = [];
@@ -113,22 +124,23 @@ export const useCartModal = (onSaleCreated: () => void) => {
     }
 
     const cleanCash = cashReceived.replace(/[^0-9]/g, "");
-    if (paymentMethod === "cash" && cleanCash) {
+    if (paymentMethod === "cash" && cleanCash && !isCOD) {
       const numCash = Number(cleanCash);
-      if (numCash >= totalPrecio) {
+      if (numCash >= grandTotal) {
         noteParts.push(
-          `(Paga: $${numCash.toLocaleString("es-CO")} - Cambio: $${(numCash - totalPrecio).toLocaleString("es-CO")})`,
+          `(Paga: $${numCash.toLocaleString("es-CO")} - Cambio: $${(numCash - grandTotal).toLocaleString("es-CO")})`,
         );
       }
     }
 
     return {
-      total: totalPrecio,
+      total: grandTotal,
+      delivery_fee: isDomi ? deliveryFee : 0,
       note: noteParts.join(" | "),
-      is_debt: isDebt,
-      debt_amount: isDebt ? (amountDebt > 0 ? amountDebt : totalPrecio) : 0,
-      debt_date: isDebt ? debtDate.toISOString().split("T")[0] : null,
-      payment_method: paymentMethod,
+      is_debt: isDebt || isCOD,
+      debt_amount: isCOD ? grandTotal : isDebt ? (amountDebt > 0 ? amountDebt : grandTotal) : 0,
+      debt_date: isCOD ? null : isDebt ? debtDate.toISOString().split("T")[0] : null,
+      payment_method: isCOD ? "contraentrega" : paymentMethod,
       client_id: selectedClientId,
     };
   };
@@ -156,12 +168,23 @@ export const useCartModal = (onSaleCreated: () => void) => {
     // para evitar problemas de closure stale o timing en React Native
     const sale: SaleType = { ...saleParam, client_id: selectedClientId };
 
-    if (sale.is_debt && !sale.client_id) {
+    if (sale.is_debt && !isCOD && !sale.client_id) {
       Alert.alert(
         "Cliente requerido",
         "Debes asignar un cliente para poder registrar una venta fiada.",
       );
       return;
+    }
+
+    if (isDomi) {
+      const selectedClient = clients.find((c) => c.id === selectedClientId);
+      if (!deliveryPhone.trim() && !selectedClient?.phone?.trim()) {
+        Alert.alert(
+          "Teléfono requerido",
+          "Ingresa un teléfono o selecciona un cliente con teléfono.",
+        );
+        return;
+      }
     }
 
     setIsSubmitting(true);
@@ -200,6 +223,22 @@ export const useCartModal = (onSaleCreated: () => void) => {
         productsToSave,
         recipesToSave,
       );
+
+      if (isDomi) {
+        const cl = clients.find((c) => c.id === selectedClientId);
+        await DeliveriesService.create({
+          sale_id: createdSale.id!,
+          customer_name: cl?.name || "Cliente",
+          customer_phone: deliveryPhone.trim() || cl?.phone || "",
+          address: deliveryAddress.trim(),
+          neighborhood: deliveryHood.trim(),
+          tip,
+          collect_mode: isCOD ? "contraentrega" : isDebt ? "fiado" : "pagado",
+          pay_method: paymentMethod,
+          cash_given: Number(cashReceived.replace(/\D/g, "")) || null,
+          notes: note,
+        });
+      }
 
       // ⚙️ FUNCIÓN CENTRAL: Ejecuta todo el cierre de la venta (Impresión, stock, limpiar UI)
       const finalizarFlujoVenta = async ({
@@ -328,6 +367,11 @@ export const useCartModal = (onSaleCreated: () => void) => {
         setSelectedTableId(null);
         setDeliveryAddress("");
         setCashReceived("");
+        setDeliveryFee(0);
+        setTip(0);
+        setDeliveryPhone("");
+        setDeliveryHood("");
+        setCollectMode("pagado");
         setPaymentMethod("cash");
         setModalVisible(false);
         setSelectedClientId(null);
@@ -365,7 +409,7 @@ export const useCartModal = (onSaleCreated: () => void) => {
             const msg = buildInvoiceMessage({
               customerName: clientObj.name,
               items: invoiceItems,
-              total: totalPrecio,
+              total: grandTotal,
               paymentMethod: sale.payment_method,
               note: sale.note,
             });
@@ -399,9 +443,6 @@ export const useCartModal = (onSaleCreated: () => void) => {
             }
           }
 
-          const mesaObj = selectedTableId
-            ? tables.find((t) => t.id === selectedTableId)
-            : null;
           const orderId = await OrdersService.createOrderFromMobile({
             client_id: selectedClientId || null,
             customer_name: nombreCliente,
@@ -409,18 +450,20 @@ export const useCartModal = (onSaleCreated: () => void) => {
             delivery_address:
               orderType === "domicilio" ? deliveryAddress.trim() : "",
             table_id:
-              orderType === "comer_aqui"
-                ? (mesaObj?.number_mesa ?? selectedTableId)
+              orderType === "comer_aqui" && selectedTableId != null
+                ? selectedTableId
                 : null,
-            total_price: totalPrecio,
+            total_price: grandTotal,
             comments: sale.note || "Pedido desde App Móvil",
             status: "accepted",
             delivery_type:
-              orderType === "domicilio"
-                ? "domicilio"
-                : orderType === "para_llevar"
-                  ? "para_llevar"
-                  : "local",
+              orderType === "comer_aqui" && selectedTableId != null
+                ? "mesa"
+                : orderType === "domicilio"
+                  ? "domicilio"
+                  : orderType === "para_llevar"
+                    ? "para_llevar"
+                    : "local",
             order_items: order.map((item) => ({
               quantity: item.quantity,
               price_at_time: unitPriceOf(item),
@@ -431,6 +474,9 @@ export const useCartModal = (onSaleCreated: () => void) => {
 
           if (orderId && createdSale.id) {
             await SalesService.linkToOrder(createdSale.id, orderId);
+            if (isDomi) {
+              await DeliveriesService.setOrder(createdSale.id, orderId);
+            }
           }
 
           if (orderType === "comer_aqui" && selectedTableId) {
@@ -516,7 +562,7 @@ export const useCartModal = (onSaleCreated: () => void) => {
     setNote,
     clients,
     refreshClients,
-    totalPrecio,
+    totalPrecio: grandTotal,
     totalItems,
     showDatePicker,
     modalVisible,
@@ -532,12 +578,22 @@ export const useCartModal = (onSaleCreated: () => void) => {
     orderType,
     setOrderType,
     tables,
+    deliveryPhone,
+    setDeliveryPhone,
+    deliveryHood,
+    setDeliveryHood,
     selectedTableId,
     setSelectedTableId,
     deliveryAddress,
     setDeliveryAddress,
     cashReceived,
     setCashReceived,
+    deliveryFee,
+    setDeliveryFee,
+    tip,
+    setTip,
+    collectMode,
+    setCollectMode,
     priceTarget,
     setPriceTarget,
     handleApplyPrice,

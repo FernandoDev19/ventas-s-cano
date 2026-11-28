@@ -4,7 +4,7 @@ import { supabase } from "@/src/core/config/supabase";
 import { SyncService } from "../services/sync.service";
 
 export const DATA_CHANGED = "DATA_CHANGED";
-const TABLES = ["sales","sale_products","sale_recipes","products","recipes",
+const TABLES = ["sales","deliveries","sale_products","sale_recipes","products","recipes",
   "recipe_ingredients","clients","categories","expenses","expense_items",
   "cashier_shifts","cash_movements"];
 

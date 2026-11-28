@@ -73,6 +73,11 @@ export default function ExpenseItem({
               NÓMINA
             </Text>
           )}
+          {item.kind === "consumo" && (
+            <Text style={{ color: "#22c55e", fontSize: 12, fontWeight: "800" }}>
+              CONSUMO
+            </Text>
+          )}
           {item.is_paid === 0 && (
             <Text style={{ color: "#f59e0b", fontSize: 12, fontWeight: "800" }}>
               POR PAGAR

@@ -97,7 +97,12 @@ export const useOrders = (role?: "admin" | "kitchen" | "cashier") => {
     }
   };
   
-  const { handleCambiarEstado } = useChangeOrderStatus({
+  const {
+    handleCambiarEstado,
+    confirmAccept,
+    acceptTarget,
+    setAcceptTarget,
+  } = useChangeOrderStatus({
     cargarOrdenes,
     activeTab,
     userRole,
@@ -146,6 +151,9 @@ export const useOrders = (role?: "admin" | "kitchen" | "cashier") => {
     orderStatusTab,
     userRole,
     handleCambiarEstado,
+    confirmAccept,
+    acceptTarget,
+    setAcceptTarget,
     abrirWhatsAppCliente,
     handlePrintCashierTicket,
     cargarOrdenes,

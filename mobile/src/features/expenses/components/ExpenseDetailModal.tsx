@@ -108,16 +108,28 @@ export default function ExpenseDetailModal({
     }
   }, [visible, expense]);
 
+  const markPaid = async (method: string) => {
+    if (!expense) return;
+    try {
+      await ExpensesService.markAsPaid(expense.id, method);
+      onUpdated();
+      onClose();
+    } catch (err) {
+      Alert.alert("Error", "No se pudo marcar el gasto como pagado.");
+      console.error(err);
+    }
+  };
+
   const handleMarkPaid = () =>
-    Alert.alert("Marcar como pagado", "¿Ya le pagaste al proveedor?", [
+    Alert.alert("Marcar como pagado", "Selecciona el método de pago.", [
       { text: "Cancelar", style: "cancel" },
       {
-        text: "Sí, pagado",
-        onPress: async () => {
-          await ExpensesService.markAsPaid(expense!.id);
-          onUpdated();
-          onClose();
-        },
+        text: "Efectivo",
+        onPress: () => void markPaid("efectivo"),
+      },
+      {
+        text: "Nequi",
+        onPress: () => void markPaid("nequi"),
       },
     ]);
 

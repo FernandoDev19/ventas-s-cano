@@ -8,6 +8,7 @@ import {
   parseLocalDate,
   toLocalDateStr,
 } from "@/src/shared/helpers/date.helper";
+import { CashierService } from "../../cashier/services/cashier.service";
 
 const productCost = async (productId: string): Promise<number> => {
   const r: any = await DATABASE.db.getFirstAsync(
@@ -27,6 +28,32 @@ const recipeCost = async (recipeId: string): Promise<number> => {
   return Number(r?.c) || 0;
 };
 
+const stockRecipes = async (
+  saleId: string,
+  sign: 1 | -1,
+  now: string,
+  rows?: { recipe_id: string; quantity: number }[],
+) => {
+  const list =
+    rows ??
+    ((await DATABASE.db.getAllAsync(
+      "SELECT recipe_id, quantity FROM sale_recipes WHERE sale_id = ? AND deleted_at IS NULL",
+      [saleId],
+    )) as any[]);
+  for (const recipe of list) {
+    const ingredients: any[] = await DATABASE.db.getAllAsync(
+      "SELECT product_id, quantity FROM recipe_ingredients WHERE recipe_id = ? AND deleted_at IS NULL",
+      [recipe.recipe_id],
+    );
+    for (const ingredient of ingredients) {
+      await DATABASE.db.runAsync(
+        "UPDATE products SET stock = stock + ?, sincronizado = 0, updated_at = ? WHERE id = ?",
+        [sign * ingredient.quantity * recipe.quantity, now, ingredient.product_id],
+      );
+    }
+  }
+};
+
 export const SalesService = {
   createSale: async (
     sale: Omit<SaleType, "id" | "created_at">,
@@ -43,10 +70,11 @@ export const SalesService = {
     await DATABASE.db.withTransactionAsync(async () => {
       // Crear la venta
       await DATABASE.db.runAsync(
-        "INSERT INTO sales (id, total, note, is_debt, debt_amount, debt_date, payment_method, client_id, sincronizado, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO sales (id, total, delivery_fee, note, is_debt, debt_amount, debt_date, payment_method, client_id, sincronizado, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
           saleId,
           sale.total,
+          sale.delivery_fee || 0,
           sale.note || "",
           sale.is_debt ? 1 : 0,
           sale.debt_amount || 0,
@@ -110,6 +138,7 @@ export const SalesService = {
     return {
       id: saleId,
       total: sale.total,
+      delivery_fee: sale.delivery_fee ?? 0,
       note: sale.note,
       is_debt: sale.is_debt,
       debt_amount: sale.debt_amount,
@@ -120,11 +149,15 @@ export const SalesService = {
 
   crearVentaDesdeOrdenWeb: async (
     orden: OrderPro,
-    tipoPago: "efectivo" | "transferencia" | "deuda",
-  ): Promise<boolean> => {
+    tipoPago: "efectivo" | "transferencia" | "nequi" | "deuda" | "contraentrega",
+  ): Promise<string> => {
     try {
       const hoy = new Date().toISOString();
-      const debtDateStr = tipoPago === "deuda" ? hoy.split("T")[0] : null;
+      const isCOD = tipoPago === "contraentrega";
+      const isDebt = tipoPago === "deuda" || isCOD;
+      const debtDateStr = tipoPago === "deuda"
+        ? new Date(Date.now() + 7 * 864e5).toISOString().split("T")[0]
+        : null;
       const saleId = uuidv4();
 
       await DATABASE.db.withTransactionAsync(async () => {
@@ -161,8 +194,8 @@ export const SalesService = {
             saleId,
             orden.total_price,
             orden.comments || "",
-            tipoPago === "deuda" ? 1 : 0,
-            tipoPago === "deuda" ? orden.total_price : 0,
+            isDebt ? 1 : 0,
+            isDebt ? orden.total_price : 0,
             debtDateStr,
             tipoPago,
             orden.client_id || null,
@@ -228,7 +261,7 @@ export const SalesService = {
       console.log(
         `✅ ¡Orden web integrada limpiamente en SQLite con ID: ${saleId}!`,
       );
-      return true;
+      return saleId;
     } catch (error) {
       console.error("Error guardando la orden web en SQLite:", error);
       throw error;
@@ -632,6 +665,7 @@ export const SalesService = {
         }
 
         // Eliminar recetas previas
+        await stockRecipes(id, 1, now);
         await DATABASE.db.runAsync(
           "UPDATE sale_recipes SET deleted_at = ?, sincronizado = 0, updated_at = ? WHERE sale_id = ? AND deleted_at IS NULL",
           [now, now, id],
@@ -658,6 +692,7 @@ export const SalesService = {
             ],
           );
         }
+        await stockRecipes(id, -1, now, sale.recipes);
       }
       // ✅ 3. Actualizar campos de la venta
       const fields: string[] = [];
@@ -738,7 +773,7 @@ export const SalesService = {
           [item.quantity, now, item.product_id],
         );
       }
-      // ✅ Eliminar registros de recetas (no se devuelven ingredientes al eliminar venta completa)
+      await stockRecipes(id, 1, now);
       await DATABASE.db.runAsync(
         "UPDATE sale_recipes SET deleted_at = ?, sincronizado = 0, updated_at = ? WHERE sale_id = ? AND deleted_at IS NULL",
         [now, now, id],
@@ -801,11 +836,34 @@ export const SalesService = {
     }));
   },
 
-  markSaleAsPaid: async (saleId: string): Promise<void> => {
-    await DATABASE.db.runAsync(
-      "UPDATE sales SET is_debt = 0, debt_amount = 0, sincronizado = 0, updated_at = ? WHERE id = ?",
-      [new Date().toISOString(), saleId],
+  markSaleAsPaid: async (
+    saleId: string,
+    method: string = "efectivo",
+  ): Promise<void> => {
+    const s: any = await DATABASE.db.getFirstAsync(
+      "SELECT debt_amount, payment_method FROM sales WHERE id = ?",
+      [saleId],
     );
+    const shift = await CashierService.getCurrentShift();
+    if (!shift) throw new Error("Abre caja primero");
+
+    await DATABASE.db.runAsync(
+      "UPDATE sales SET is_debt = 0, debt_amount = 0, payment_method = ?, sincronizado = 0, updated_at = ? WHERE id = ?",
+      [method, new Date().toISOString(), saleId],
+    );
+
+    if (s?.debt_amount > 0) {
+      await CashierService.addMovement(
+        shift.id,
+        "entry",
+        s.payment_method === "contraentrega"
+          ? `Cobro contraentrega #${saleId.slice(0, 8)}`
+          : `Cobro fiado #${saleId.slice(0, 8)}`,
+        s.debt_amount,
+        undefined,
+        method === "nequi" ? "nequi" : "efectivo",
+      );
+    }
 
     SyncService.run().catch((err) =>
       console.error("Error sincronizando al marcar como pagada:", err),

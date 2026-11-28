@@ -1,4 +1,5 @@
 import { Alert, Linking } from "react-native";
+import { useState } from "react";
 import { OrderPro } from "../types/order.type";
 import { PrinterService } from "@/src/shared/services/printer.service";
 import { OrdersService } from "../services/orders.service";
@@ -12,6 +13,7 @@ import {
 import { OrderStatusTabType } from "../types/status-tab.type";
 import { TablesService } from "../../tables/services/tables.service";
 import { useSettings } from "@/src/core/context/SettingsContext";
+import { DeliveriesService } from "../../deliveries/services/deliveries.service";
 
 interface UseChangeOrderStatusProps {
   cargarOrdenes: (tab: OrderStatusTabType) => void;
@@ -29,6 +31,7 @@ export const useChangeOrderStatus = ({
   handlePrintCashierTicket,
 }: UseChangeOrderStatusProps) => {
   const { nequiPaymentInfo } = useSettings();
+  const [acceptTarget, setAcceptTarget] = useState<OrderPro | null>(null);
 
   const updateOrderStatus = async (
     orderId: string,
@@ -123,104 +126,110 @@ export const useChangeOrderStatus = ({
     }
   };
 
-  const handleAcceptOrder = async (orden: OrderPro) => {
-    const handleAccept = async (
-      tipoPago: "efectivo" | "transferencia" | "deuda",
-    ) => {
-      setLoading(true);
-      try {
-        await SalesService.crearVentaDesdeOrdenWeb(orden, tipoPago);
-        await updateOrderStatus(orden.id, "accepted", "pending", "accepted");
+  const handleAcceptOrder = (orden: OrderPro) => {
+    setAcceptTarget(orden);
+  };
 
-        try {
-          const cocinaConfig = await PrinterService.getConfig("cocina");
-          if (cocinaConfig.enabled) {
-            const comandaItems = orden.order_items.map((item) => ({
-              quantity: item.quantity,
-              name: item.products?.name || item.recipes?.name || "Producto",
-            }));
+  const confirmAccept = async (
+    orden: OrderPro,
+    tipoPago: "efectivo" | "transferencia" | "nequi" | "deuda" | "contraentrega",
+  ) => {
+    if (tipoPago === "deuda" && !orden.client_id) {
+      Alert.alert("Aviso", "Esta orden no tiene un cliente enlazado.");
+      return;
+    }
 
-            const comandaObj = {
-              id: orden.id,
-              delivery_type: orden.delivery_type,
-              customer_name: orden.table_id
-                ? `MESA ${orden.table_id} - ${orden.customer_name}`
-                : orden.customer_name,
-              customer_phone: orden.customer_phone,
-              delivery_address: orden.delivery_address,
-              comments: orden.comments,
-            };
-
-            const kitchenCmds = PrinterService.generateCocinaComanda(
-              comandaObj,
-              comandaItems,
-            );
-            await PrinterService.print("cocina", kitchenCmds);
-          }
-        } catch (printErr) {
-          console.error("Error al imprimir orden aceptada:", printErr);
-        }
-
-        cargarOrdenes(activeTab);
-
-        const paymentPreference = getOrderPaymentPreference(orden.comments);
-        if (paymentPreference === "nequi" && !nequiPaymentInfo.trim()) {
-          Alert.alert(
-            "Pedido aceptado",
-            "Falta configurar la llave Nequi o el enlace al QR. Configúralo en Más > Datos de pago Nequi para incluirlo en WhatsApp.",
-          );
-          return;
-        }
-
-        if (!orden.customer_phone?.trim()) {
-          Alert.alert(
-            "Pedido aceptado",
-            "El cliente no tiene teléfono registrado; no se pudo preparar el mensaje de WhatsApp.",
-          );
-          return;
-        }
-
-        const message = buildOrderAcceptedMessage({
-          customerName: orden.customer_name,
-          orderId: orden.id,
-          total: orden.total_price,
-          nequiPaymentInfo:
-            paymentPreference === "nequi" ? nequiPaymentInfo.trim() : undefined,
+    const paymentPreference = getOrderPaymentPreference(orden.comments);
+    setLoading(true);
+    try {
+      const saleId = await SalesService.crearVentaDesdeOrdenWeb(orden, tipoPago);
+      if (orden.delivery_type === "domicilio") {
+        const collectMode =
+          tipoPago === "contraentrega"
+            ? "contraentrega"
+            : tipoPago === "deuda"
+              ? "fiado"
+              : "pagado";
+        await DeliveriesService.create({
+          sale_id: saleId,
+          order_id: orden.id,
+          customer_name: orden.customer_name,
+          customer_phone: orden.customer_phone,
+          address: orden.delivery_address ?? "",
+          collect_mode: collectMode,
+          pay_method: getOrderPaymentPreference(orden.comments) ?? tipoPago,
+          notes: orden.comments ?? "",
         });
-        await sendInvoiceViaWhatsApp(orden.customer_phone, message);
-      } catch (error) {
-        Alert.alert(
-          "Error crítico",
-          "No se pudo aceptar el pedido: " +
-            (error instanceof Error ? error.message : String(error)),
-        );
-      } finally {
-        setLoading(false);
       }
-    };
+      await updateOrderStatus(orden.id, "accepted", "pending", "accepted");
 
-    Alert.alert(
-      "Método de Pago",
-      "¿Cómo se registrará el ingreso de este pedido de la web?",
-      [
-        { text: "💵 Efectivo", onPress: () => void handleAccept("efectivo") },
-        {
-          text: "📱 Transferencia",
-          onPress: () => void handleAccept("transferencia"),
-        },
-        {
-          text: "📝 Fiar (Deuda)",
-          onPress: () => {
-            if (!orden.client_id) {
-              Alert.alert("Aviso", "Esta orden no tiene un cliente enlazado.");
-              return;
-            }
-            void handleAccept("deuda");
-          },
-        },
-        { text: "Cancelar", style: "cancel" },
-      ],
-    );
+      try {
+        const cocinaConfig = await PrinterService.getConfig("cocina");
+        if (cocinaConfig.enabled) {
+          const comandaItems = orden.order_items.map((item) => ({
+            quantity: item.quantity,
+            name: item.products?.name || item.recipes?.name || "Producto",
+          }));
+
+          const table = orden.table_id
+            ? await TablesService.getById(orden.table_id)
+            : null;
+          const comandaObj = {
+            id: orden.id,
+            delivery_type: orden.delivery_type,
+            customer_name: orden.table_id
+              ? `MESA ${table?.number_mesa ?? orden.table_id} - ${orden.customer_name}`
+              : orden.customer_name,
+            customer_phone: orden.customer_phone,
+            delivery_address: orden.delivery_address,
+            comments: orden.comments,
+          };
+
+          const kitchenCmds = PrinterService.generateCocinaComanda(
+            comandaObj,
+            comandaItems,
+          );
+          await PrinterService.print("cocina", kitchenCmds);
+        }
+      } catch (printErr) {
+        console.error("Error al imprimir orden aceptada:", printErr);
+      }
+
+      cargarOrdenes(activeTab);
+
+      if (paymentPreference === "nequi" && !nequiPaymentInfo.trim()) {
+        Alert.alert(
+          "Pedido aceptado",
+          "Falta configurar la llave Nequi o el enlace al QR. Configúralo en Más > Datos de pago Nequi para incluirlo en WhatsApp.",
+        );
+        return;
+      }
+
+      if (!orden.customer_phone?.trim()) {
+        Alert.alert(
+          "Pedido aceptado",
+          "El cliente no tiene teléfono registrado; no se pudo preparar el mensaje de WhatsApp.",
+        );
+        return;
+      }
+
+      const message = buildOrderAcceptedMessage({
+        customerName: orden.customer_name,
+        orderId: orden.id,
+        total: orden.total_price,
+        nequiPaymentInfo:
+          paymentPreference === "nequi" ? nequiPaymentInfo.trim() : undefined,
+      });
+      await sendInvoiceViaWhatsApp(orden.customer_phone, message);
+    } catch (error) {
+      Alert.alert(
+        "Error crítico",
+        "No se pudo aceptar el pedido: " +
+          (error instanceof Error ? error.message : String(error)),
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handlePreparingOrder = async (orden: OrderPro) => {
@@ -333,6 +342,9 @@ const handleDelivered = async (orden: OrderPro) => {
   return {
     handleCambiarEstado,
     handleAcceptOrder,
+    confirmAccept,
+    acceptTarget,
+    setAcceptTarget,
     handlePrintCashierTicket,
   };
 };

@@ -1,7 +1,8 @@
-export type ExpenseKind = "operativo" | "inversion" | "nomina";
+export type ExpenseKind = "operativo" | "inversion" | "nomina" | "consumo";
 
 export type ExpenseItemType = {
   product_id?: string | null;
+  recipe_id?: string | null;
   name: string;
   quantity: number;
   unit_cost: number;
@@ -17,6 +18,7 @@ export type ExpenseType = {
   notes: string;
   kind?: ExpenseKind;
   supplier_id?: string | null;
+  shift_id?: string | null;
   payment_method?: string | null;
   invoice_number?: string | null;
   is_paid?: 0 | 1;

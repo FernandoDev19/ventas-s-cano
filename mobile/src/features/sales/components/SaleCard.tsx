@@ -79,7 +79,11 @@ export default function SaleCard({
                 style={{ backgroundColor: accent }}
               />
               <Text className="text-sm font-bold" style={{ color: accent }}>
-                {isDebt ? "FIADO" : "PAGADO"}
+                {sale.payment_method === "contraentrega"
+                  ? "CONTRAENTREGA"
+                  : isDebt
+                    ? "FIADO"
+                    : "PAGADO"}
               </Text>
             </View>
           </View>

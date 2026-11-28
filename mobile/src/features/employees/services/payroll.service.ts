@@ -53,10 +53,10 @@ export const PayrollService = {
 
     await DATABASE.db.withTransactionAsync(async () => {
       await DATABASE.db.runAsync(
-        `INSERT INTO expenses (id, description, category_id, amount, date, notes, kind, is_paid, sincronizado, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,0,?)`,
+        `INSERT INTO expenses (id, description, category_id, amount, date, notes, kind, is_paid, payment_method, sincronizado, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,0,?)`,
         [expenseId, `Nómina ${employeeName} (${f.period_start} a ${f.period_end})`, null,
-         net, toLocalDateStr(), f.notes || "", "nomina", 1, now],
+         net, toLocalDateStr(), f.notes || "", "nomina", 1, "efectivo", now],
       );
       await DATABASE.db.runAsync(
         `INSERT INTO payroll_payments (id, employee_id, period_start, period_end, base_amount, bonuses,

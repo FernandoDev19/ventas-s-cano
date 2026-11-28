@@ -5,14 +5,17 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { priceFormat } from "@/src/shared/helpers/price-format.helper";
 import { CategoryType } from "../../categories/types/category.type";
 import { ExpenseKind, ExpenseType } from "../types/expense.type";
+import { ExpenseScope } from "../hooks/useExpenses";
 import { C } from "@/src/core/theme/palette";
 import ExportButton from "@/src/shared/components/ui/ExportButton";
 
 type Props = {
   categories: CategoryType[];
   expenses: ExpenseType[];
-  totalMonth: number;
+  totalScope: number;
   byCategory: { category: string; total: number }[];
+  scope: ExpenseScope;
+  setScope: (scope: ExpenseScope) => void;
   selectedCategory: string | null;
   setSelectedCategory: (id: string | null) => void;
   selectedKind: "all" | ExpenseKind;
@@ -20,11 +23,18 @@ type Props = {
   onExport: () => Promise<void>;
 };
 
+const SCOPES: { id: ExpenseScope; label: string }[] = [
+  { id: "shift", label: "Turno actual" },
+  { id: "history", label: "Historial" },
+];
+
 export default function ExpensesHeader({
   categories,
   expenses,
-  totalMonth,
+  totalScope,
   byCategory,
+  scope,
+  setScope,
   selectedCategory,
   setSelectedCategory,
   selectedKind,
@@ -42,11 +52,40 @@ export default function ExpensesHeader({
                          Gastos
                       </Text>
                       <Text style={{ color: C.muted, fontSize: 16 }}>
-                        {expenses.length} registro{expenses.length !== 1 ? "s" : ""}
+                        {expenses.length} registro{expenses.length !== 1 ? "s" : ""}{" "}
+                        {scope === "shift" ? "en este turno" : "en el historial"}
                       </Text>
                     </View>
                     <ExportButton onExport={onExport} />
                   </View>
+
+      <View className="flex-row gap-2 px-4 mb-4">
+        {SCOPES.map((item) => {
+          const active = scope === item.id;
+          return (
+            <Pressable
+              key={item.id}
+              onPress={() => setScope(item.id)}
+              className="px-4 py-2 rounded-full"
+              style={{
+                backgroundColor: active ? "#ff5722" : C.card,
+                borderWidth: 1,
+                borderColor: active ? "#ff5722" : C.line2,
+              }}
+            >
+              <Text
+                style={{
+                  color: active ? "#fff" : C.soft,
+                  fontWeight: "600",
+                  fontSize: 15,
+                }}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
 
       {/* Total card */}
       <View
@@ -62,7 +101,7 @@ export default function ExpensesHeader({
         </Text>
         <View className="flex-row items-end gap-3">
           <Text className="text-4xl font-extrabold text-neutral-900 dark:text-white">
-            {priceFormat(totalMonth)}
+            {priceFormat(totalScope)}
           </Text>
         </View>
 
@@ -96,6 +135,7 @@ export default function ExpensesHeader({
             ["operativo", "Operativo"],
             ["inversion", "Inversión"],
             ["nomina", "Nómina"],
+            ["consumo", "Consumo"],
           ] as const
         ).map(([k, label]) => (
           <Pressable

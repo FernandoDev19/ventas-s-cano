@@ -23,10 +23,12 @@ export default function ExpensesScreen() {
   const [activeTab, setActiveTab] = useState<"gastos" | "arqueo">("gastos");
   const {
     isLoading,
-    expenses,
+    scopedExpenses,
     categories,
-    totalMonth,
+    totalScope,
     byCategory,
+    scope,
+    setScope,
     selectedCategory,
     setSelectedCategory,
     isRefreshing,
@@ -79,9 +81,11 @@ export default function ExpensesScreen() {
             ListHeaderComponent={
               <ExpensesHeader
                 categories={categories}
-                expenses={expenses}
-                totalMonth={totalMonth}
+                expenses={scopedExpenses}
+                totalScope={totalScope}
                 byCategory={byCategory}
+                scope={scope}
+                setScope={setScope}
                 selectedCategory={selectedCategory}
                 setSelectedCategory={setSelectedCategory}
                 selectedKind={selectedKind}

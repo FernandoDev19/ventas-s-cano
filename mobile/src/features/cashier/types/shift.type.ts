@@ -12,6 +12,7 @@ export type CashierShiftType = {
   difference?: number;
   status: CashierShiftStatusType;
   notes?: string;
+  summary?: string;
   sincronizado?: 0 | 1;
   updated_at?: string;
 };
@@ -23,6 +24,7 @@ export type CashMovement = {
   description: string;
   amount: number;
   created_at: string;
+  method?: "efectivo" | "nequi";
   notes?: string;
   sincronizado?: 0 | 1;
   updated_at?: string;

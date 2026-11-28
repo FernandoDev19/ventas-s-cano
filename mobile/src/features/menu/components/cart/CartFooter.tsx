@@ -21,6 +21,7 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import ClientPicker from "@/src/features/clients/components/ClientPicker";
 import { TableType } from "@/src/features/tables/services/tables.service";
 import { C } from "@/src/core/theme/palette";
+import FormField from "@/src/shared/components/ui/FormField";
 
 const QUICK_NOTES = ["Sin salsas", "Sin cebolla", "Extra salsa", "Bien cocido"];
 
@@ -119,6 +120,16 @@ type Props = {
   setDeliveryAddress: (address: string) => void;
   cashReceived: string;
   setCashReceived: (val: string) => void;
+  deliveryPhone: string;
+  setDeliveryPhone: (v: string) => void;
+  deliveryHood: string;
+  setDeliveryHood: (v: string) => void;
+  deliveryFee: number;
+  setDeliveryFee: (v: number) => void;
+  tip: number;
+  setTip: (v: number) => void;
+  collectMode: "pagado" | "contraentrega" | "fiado";
+  setCollectMode: (v: "pagado" | "contraentrega" | "fiado") => void;
 };
 
 export default function CartFooter({
@@ -148,6 +159,16 @@ export default function CartFooter({
   setDeliveryAddress,
   cashReceived,
   setCashReceived,
+  deliveryPhone,
+  setDeliveryPhone,
+  deliveryHood,
+  setDeliveryHood,
+  deliveryFee,
+  setDeliveryFee,
+  tip,
+  setTip,
+  collectMode,
+  setCollectMode,
 }: Props) {
   const handleTagPress = (tag: string) => {
     if (note.includes(tag)) {
@@ -164,13 +185,15 @@ export default function CartFooter({
   };
 
   const numericCash = Number(cashReceived.replace(/[^0-9]/g, ""));
-  const changeAmount = numericCash - totalPrecio;
+  const isCOD = orderType === "domicilio" && collectMode === "contraentrega";
+  const target = totalPrecio + (isCOD ? tip : 0);
+  const changeAmount = numericCash - target;
 
   const quickBills = (() => {
-    const higher = [20000, 50000, 100000].filter((b) => b > totalPrecio);
+    const higher = [20000, 50000, 100000].filter((b) => b > target);
     if (higher.length === 0) {
-      const next50k = Math.ceil(totalPrecio / 50000) * 50000;
-      return next50k > totalPrecio ? [next50k] : [];
+      const next50k = Math.ceil(target / 50000) * 50000;
+      return next50k > target ? [next50k] : [];
     }
     return higher.slice(0, 3);
   })();
@@ -231,6 +254,47 @@ export default function CartFooter({
                 * Obligatoria para despachar el domicilio.
               </Text>
             )}
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+              <View style={{ flex: 1 }}>
+                <FormField
+                  label="Teléfono"
+                  keyboardType="phone-pad"
+                  value={deliveryPhone}
+                  onChangeText={setDeliveryPhone}
+                  placeholder="3001234567"
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <FormField
+                  label="Barrio"
+                  value={deliveryHood}
+                  onChangeText={setDeliveryHood}
+                  placeholder="Ej. Centro"
+                />
+              </View>
+            </View>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <FormField
+                  label="Envío"
+                  prefix="$"
+                  keyboardType="numeric"
+                  value={String(deliveryFee)}
+                  onChangeText={(v) => setDeliveryFee(Number(v.replace(/[^0-9]/g, "")))}
+                  placeholder="0"
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <FormField
+                  label="Propina"
+                  prefix="$"
+                  keyboardType="numeric"
+                  value={String(tip)}
+                  onChangeText={(v) => setTip(Number(v.replace(/[^0-9]/g, "")))}
+                  placeholder="0"
+                />
+              </View>
+            </View>
           </View>
         )}
 
@@ -364,31 +428,75 @@ export default function CartFooter({
 
       {/* ─── 3. PAGO ─── */}
       <Section title="Pago" icon="wallet-outline">
-        {/* Contado / Fiado */}
+        {/* Cobro */}
         <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
-          <Pressable onPress={() => setIsDebt(false)} style={pill(!isDebt)}>
-            <Text
-              style={{ color: !isDebt ? "#ff5722" : C.soft, fontWeight: "700" }}
-            >
-              Contado
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              setIsDebt(true);
-              setAmountDebt(totalPrecio);
-            }}
-            style={pill(isDebt)}
-          >
-            <Text
-              style={{ color: isDebt ? "#ff5722" : C.soft, fontWeight: "700" }}
-            >
-              Fiado
-            </Text>
-          </Pressable>
+          {orderType === "domicilio" ? (
+            <>
+              <Pressable
+                onPress={() => {
+                  setCollectMode("pagado");
+                  setIsDebt(false);
+                }}
+                style={pill(collectMode === "pagado")}
+              >
+                <Text style={{ color: collectMode === "pagado" ? "#ff5722" : C.soft, fontWeight: "700" }}>
+                  Pagado
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setCollectMode("contraentrega");
+                  setIsDebt(false);
+                }}
+                style={pill(collectMode === "contraentrega")}
+              >
+                <Text style={{ color: collectMode === "contraentrega" ? "#ff5722" : C.soft, fontWeight: "700" }}>
+                  Contraentrega
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setCollectMode("fiado");
+                  setIsDebt(true);
+                  setAmountDebt(totalPrecio);
+                }}
+                style={pill(collectMode === "fiado")}
+              >
+                <Text style={{ color: collectMode === "fiado" ? "#ff5722" : C.soft, fontWeight: "700" }}>
+                  Fiado
+                </Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Pressable
+                onPress={() => {
+                  setCollectMode("pagado");
+                  setIsDebt(false);
+                }}
+                style={pill(!isDebt)}
+              >
+                <Text style={{ color: !isDebt ? "#ff5722" : C.soft, fontWeight: "700" }}>
+                  Pagado
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setCollectMode("fiado");
+                  setIsDebt(true);
+                  setAmountDebt(totalPrecio);
+                }}
+                style={pill(isDebt)}
+              >
+                <Text style={{ color: isDebt ? "#ff5722" : C.soft, fontWeight: "700" }}>
+                  Fiado
+                </Text>
+              </Pressable>
+            </>
+          )}
         </View>
 
-        {/* Método (solo contado) */}
+        {/* Método pagado o contraentrega */}
         {!isDebt && (
           <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
             {Object.values(PaymentMethods).map((method) => {
@@ -454,7 +562,7 @@ export default function CartFooter({
                 height: 48,
                 borderWidth: 1,
                 borderColor:
-                  numericCash >= totalPrecio && numericCash > 0
+                  numericCash >= target && numericCash > 0
                     ? "#10b981"
                     : C.line,
                 marginBottom: 8,
@@ -486,7 +594,7 @@ export default function CartFooter({
             </View>
 
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {[totalPrecio, ...quickBills].map((bill, i) => (
+              {[target, ...quickBills].map((bill, i) => (
                 <Pressable
                   key={bill}
                   onPress={() => setCashReceived(String(bill))}

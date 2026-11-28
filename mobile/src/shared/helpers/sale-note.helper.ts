@@ -99,6 +99,8 @@ export function getPaymentInfo(
       return { label: "Transferencia", icon: "swap-horizontal-outline" };
     case "deuda":
       return { label: "Fiado", icon: "book-outline" };
+    case "contraentrega":
+      return { label: "Contraentrega", icon: "bicycle-outline" };
     default:
       return method ? { label: method, icon: "wallet-outline" } : null;
   }
