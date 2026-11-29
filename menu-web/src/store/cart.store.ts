@@ -2,13 +2,14 @@ import { create } from "zustand";
 
 // Definimos el tipo de ítem unificado para el carrito (sacado de tu lógica de mobile)
 export type CartItem =
-  | { type: "product"; id: string | number; name: string; price: number; stock: number; image_url?: string; quantity: number }
-  | { type: "recipe"; id: string | number; name: string; price: number; stock: number; image_url?: string; quantity: number };
+  | { type: "product"; id: string | number; name: string; price: number; stock: number; image_url?: string; quantity: number; note?: string }
+  | { type: "recipe"; id: string | number; name: string; price: number; stock: number; image_url?: string; quantity: number; note?: string };
 
 type CartStore = {
   isCartOpen: boolean;
   isConfirmationOpen: boolean;
   isCheckoutOpen: boolean;
+  lastOrder: { id: string; total: number; paymentMethod: string } | null;
 
   openCart: () => void;
   closeCart: () => void;
@@ -18,9 +19,11 @@ type CartStore = {
 
   openConfirmation: () => void;
   closeConfirmation: () => void;
+  setLastOrder: (order: CartStore["lastOrder"]) => void;
 
   items: CartItem[];
   addItem: (item: Omit<CartItem, "quantity">) => void;
+  setNote: (id: string | number, type: "product" | "recipe", note: string) => void;
   removeItem: (id: string | number, type: "product" | "recipe") => void;
   resetCart: () => void;
 }
@@ -29,6 +32,7 @@ export const useCartStore = create<CartStore>()((set) => ({
   isCartOpen: false,
   isConfirmationOpen: false,
   isCheckoutOpen: false,
+  lastOrder: null,
 
   openCart: () => set({ isCartOpen: true }),
   closeCart: () => set({ isCartOpen: false }),
@@ -38,8 +42,16 @@ export const useCartStore = create<CartStore>()((set) => ({
 
   openConfirmation: () => set({ isConfirmationOpen: true }),
   closeConfirmation: () => set({ isConfirmationOpen: false }),
+  setLastOrder: (lastOrder) => set({ lastOrder }),
   
   items: [],
+
+  setNote: (id, type, note) =>
+    set((state) => ({
+      items: state.items.map((item) =>
+        item.id === id && item.type === type ? { ...item, note } : item,
+      ),
+    })),
 
   addItem: (newItem) =>
     set((state) => {

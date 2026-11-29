@@ -7,6 +7,17 @@ Currently, two official plugins are available:
 - [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
 - [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
 
+## Supabase menu access
+
+Apply [`supabase/recipe-ingredients-policy.sql`](./supabase/recipe-ingredients-policy.sql)
+and [`supabase/order-status-rpc.sql`](./supabase/order-status-rpc.sql) in the
+Supabase SQL Editor. The RPC exposes only order status and summary fields for a
+given order ID; it does not grant anonymous access to the `orders` table.
+
+Set `VITE_NEQUI_INFO` in `menu-web/.env` to show the Nequi/Bre-B payment
+instructions in the confirmation. This value is bundled into the public web
+app, so use only a payment key or QR link intended to be public.
+
 ## Expanding the ESLint configuration
 
 If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:

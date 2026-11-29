@@ -2,12 +2,23 @@ import CartButton from "./CartButton";
 import CartItem from "./CartItem";
 import CartTotal from "./CartTotal";
 import { useCartStore } from "../../store/cart.store";
-import { useEffect, useRef } from "react";
+import { MenuService, type MenuExtendedItem } from "../../services/menu.service";
+import { useEffect, useRef, useState } from "react";
 
-export default function Cart() {
-  const { closeCart, openCheckout, isCartOpen } = useCartStore();
+type Props = {
+  categories: { id: string; name: string }[];
+  popularKeys: string[];
+};
+
+export default function Cart({ categories, popularKeys }: Props) {
+  const { closeCart, openCheckout, isCartOpen, addItem } = useCartStore();
   const items = useCartStore((state) => state.items);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [menuItems, setMenuItems] = useState<MenuExtendedItem[]>([]);
+
+  useEffect(() => {
+    MenuService.getMenu().then(setMenuItems);
+  }, []);
 
  useEffect(() => {
     const dialog = dialogRef.current;
@@ -56,10 +67,35 @@ export default function Cart() {
     }
   };
 
+  const beverageCategoryIds = new Set(
+    categories
+      .filter((category) => category.name.toLowerCase() === "bebidas")
+      .map((category) => category.id),
+  );
+  const suggestions = menuItems
+    .filter((menuItem) => {
+      const alreadyInCart = items.some(
+        (item) =>
+          String(item.id) === menuItem.id &&
+          (item.type === "recipe") === menuItem.is_recipe,
+      );
+      const key = `${menuItem.is_recipe ? "recipe" : "product"}-${menuItem.id}`;
+      return (
+        !alreadyInCart &&
+        menuItem.stock > 0 &&
+        (beverageCategoryIds.has(menuItem.category_id) ||
+          popularKeys.includes(key))
+      );
+    })
+    .slice(0, 3);
+
   const CartContent = (
     <div className="lg:w-[400px] bg-[#181818] p-6 rounded-xl h-max md:sticky md:top-4 border border-gold/15 shadow-[0_8px_30px_rgb(0,0,0,0.04)] w-full">
       <h2 className="font-playfair text-xl font-bold mb-6 text-gold border-b border-gold/15 pb-3">
-        Tu Pedido <span className="text-gold">({items.length})</span>
+        Tu Pedido{" "}
+        <span className="text-gold">
+          ({items.reduce((a, i) => a + i.quantity, 0)})
+        </span>
       </h2>
 
       {items.length === 0 ? (
@@ -79,6 +115,35 @@ export default function Cart() {
           </div>
 
           <CartTotal />
+
+          {suggestions.length > 0 && (
+            <div className="mt-4">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                También te puede gustar
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {suggestions.map((item) => (
+                  <button
+                    key={`${item.is_recipe ? "recipe" : "product"}-${item.id}`}
+                    type="button"
+                    onClick={() =>
+                      addItem({
+                        id: item.id,
+                        type: item.is_recipe ? "recipe" : "product",
+                        name: item.name,
+                        price: item.price,
+                        stock: item.stock,
+                        image_url: item.image_url,
+                      })
+                    }
+                    className="rounded-lg border border-gold/30 px-3 py-2 text-xs font-semibold text-gold hover:bg-gold/10"
+                  >
+                    + {item.name} ${item.price.toLocaleString("es-CO")}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="mt-4">
             <CartButton text="Confirmar Pedido" onClick={handleConfirm} />

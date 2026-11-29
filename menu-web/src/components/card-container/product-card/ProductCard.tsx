@@ -122,7 +122,7 @@ export default function ProductCard({ item, isPopular = false }: Props) {
               {quantity === 0 ? (
                 <button
                   onClick={handleIncrement}
-                  className="bg-white hover:bg-cream border border-gold/40 text-charcoal text-xs font-semibold px-3 py-1.5 rounded-full transition-colors cursor-pointer flex items-center gap-1"
+                  className="bg-white hover:bg-cream border border-gold/40 text-charcoal text-xs font-semibold px-3 py-1.5 rounded-full transition-all duration-150 active:scale-95 cursor-pointer flex items-center gap-1"
                 >
                   <span>+</span> Añadir
                 </button>
@@ -130,7 +130,7 @@ export default function ProductCard({ item, isPopular = false }: Props) {
                 <div className="bg-[#181818] text-white rounded-full flex items-center shadow-sm overflow-hidden border border-gold">
                   <button
                     onClick={handleDecrement}
-                    className="px-2.5 py-1 hover:bg-[#D4AF37]/50 transition-colors font-bold cursor-pointer"
+                    className="px-2.5 py-1 hover:bg-[#D4AF37]/50 transition-all duration-150 active:scale-95 font-bold cursor-pointer"
                   >
                     -
                   </button>
@@ -140,7 +140,7 @@ export default function ProductCard({ item, isPopular = false }: Props) {
                   <button
                     onClick={handleIncrement}
                     disabled={quantity >= item.stock}
-                    className="px-2.5 py-1 hover:bg-gold/50 transition-colors font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="px-2.5 py-1 hover:bg-gold/50 transition-all duration-150 active:scale-95 font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     +
                   </button>

@@ -2,12 +2,18 @@ import { useRef, useState } from "react";
 import { useCartStore } from "../../store/cart.store";
 import type { OrderCheckoutType } from "../../types/order.type";
 import { CheckoutService } from "../../services/checkout.service";
+import {
+  loadProfile,
+  saveOrder,
+  saveProfile,
+} from "../../lib/customer.storage";
 
 type Props = {
   tableId: string;
+  isOpenNow: boolean;
 };
 
-export default function CheckoutModal({ tableId }: Props) {
+export default function CheckoutModal({ tableId, isOpenNow }: Props) {
   // Traemos los estados del store (debes agregar isOpenCheckout y closeCheckout a tu Zustand)
   const { isCheckoutOpen, closeCheckout, items, openConfirmation } =
     useCartStore();
@@ -17,9 +23,10 @@ export default function CheckoutModal({ tableId }: Props) {
   const [deliveryType, setDeliveryType] = useState<
     "comer_aqui" | "para_llevar" | "domicilio" | "local"
   >(isTable ? "comer_aqui" : "domicilio");
-  const [nombre, setNombre] = useState("");
-  const [celular, setCelular] = useState("");
-  const [direccion, setDireccion] = useState("");
+  const [saved] = useState(loadProfile);
+  const [nombre, setNombre] = useState(saved.nombre ?? "");
+  const [celular, setCelular] = useState(saved.celular ?? "");
+  const [direccion, setDireccion] = useState(saved.direccion ?? "");
   const [comentarios, setComentarios] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("efectivo"); // Efectivo | Tarjeta | Nequi
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -50,9 +57,17 @@ export default function CheckoutModal({ tableId }: Props) {
     };
 
     const paymentText = `[PAGO: ${payMap[paymentMethod] || paymentMethod}]`;
-    const commentsText = comentarios.trim()
+    const itemNotes = items
+      .filter((item) => item.note?.trim())
+      .map(
+        (item) =>
+          `• ${item.quantity}x ${item.name}: ${item.note?.trim()}`,
+      )
+      .join("\n");
+    const orderComments = comentarios.trim()
       ? `${paymentText} - ${comentarios.trim()}`
       : paymentText;
+    const commentsText = [itemNotes, orderComments].filter(Boolean).join("\n");
 
     const orderData: OrderCheckoutType = {
       tipoEntrega: deliveryType,
@@ -70,6 +85,26 @@ export default function CheckoutModal({ tableId }: Props) {
         orderIdRef.current,
       );
       if (!result.success) throw result.error;
+      const orderTotal = orderItems.reduce(
+        (total, item) => total + item.price * item.quantity,
+        0,
+      );
+      saveProfile({
+        nombre: nombre.trim(),
+        celular: celular.trim(),
+        direccion: direccion.trim(),
+      });
+      saveOrder({
+        id: result.orderId!,
+        at: Date.now(),
+        total: orderTotal,
+        items,
+      });
+      useCartStore.getState().setLastOrder({
+        id: result.orderId!,
+        total: orderTotal,
+        paymentMethod,
+      });
       closeCheckout();
       openConfirmation();
     } catch (error) {
@@ -275,10 +310,14 @@ export default function CheckoutModal({ tableId }: Props) {
           {/* BOTÓN DE ACCIÓN */}
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || !isOpenNow}
             className="bg-crimson-dark text-cream font-medium tracking-wide uppercase text-xs p-3.5 rounded-xl w-full border border-crimson-dark hover:bg-cream hover:text-crimson-dark transition-all duration-200 shadow-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            {isSubmitting ? "Enviando pedido…" : "Confirmar y Enviar Pedido"}
+            {!isOpenNow
+              ? "Cerrado · abrimos 3:00 p. m."
+              : isSubmitting
+                ? "Enviando pedido…"
+                : "Confirmar y Enviar Pedido"}
           </button>
         </form>
       </div>

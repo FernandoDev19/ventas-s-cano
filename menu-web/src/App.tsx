@@ -1,9 +1,15 @@
+import { useEffect, useState } from "react";
 import Cart from "./components/cart/Cart";
 import CardContainer from "./components/card-container/CardContainer";
 import CartConfirmation from "./components/cart/cart-confirmation/CartConfirmation";
 import Header from "./components/Header";
 import CheckoutModal from "./components/checkout-modal/CheckoutModal";
+import RecentOrders from "./components/RecentOrders";
 import { useMenu } from "./hooks/useMenu";
+import { supabase } from "./lib/supabase";
+
+type TableRequestStatus = "por_cobrar" | "esperando_cuenta";
+type TableRequestToast = { id: number; message: string; kind: "success" | "error" };
 
 export default function App() {
   const {
@@ -26,6 +32,55 @@ export default function App() {
     popularItems,
     popularKeys,
   } = useMenu();
+  const [requestingTableStatus, setRequestingTableStatus] =
+    useState<TableRequestStatus | null>(null);
+  const [tableRequestToast, setTableRequestToast] =
+    useState<TableRequestToast | null>(null);
+
+  useEffect(() => {
+    if (!tableRequestToast) return;
+    const timeout = window.setTimeout(() => setTableRequestToast(null), 3500);
+    return () => window.clearTimeout(timeout);
+  }, [tableRequestToast]);
+
+  const requestTableService = async (status: TableRequestStatus) => {
+    const tableNumber = Number(tableId);
+    if (!Number.isInteger(tableNumber) || tableNumber <= 0) {
+      setTableRequestToast({
+        id: Date.now(),
+        message: "No se pudo identificar el número de mesa.",
+        kind: "error",
+      });
+      return;
+    }
+
+    setRequestingTableStatus(status);
+    try {
+      const { error } = await supabase.rpc("request_table_service", {
+        p_number: tableNumber,
+        p_status: status,
+      });
+      if (error) throw error;
+
+      setTableRequestToast({
+        id: Date.now(),
+        message:
+          status === "por_cobrar"
+            ? `Aviso de mesero enviado para la mesa ${tableNumber}.`
+            : `Solicitud de cuenta enviada para la mesa ${tableNumber}.`,
+        kind: "success",
+      });
+    } catch (error) {
+      console.error("Error solicitando servicio para la mesa:", error);
+      setTableRequestToast({
+        id: Date.now(),
+        message: "No se pudo enviar el aviso. Intenta de nuevo.",
+        kind: "error",
+      });
+    } finally {
+      setRequestingTableStatus(null);
+    }
+  };
 
   return (
     <main className="min-h-screen bg-background text-charcoal max-w-7xl mx-auto p-4 md:p-8 pb-24 md:pb-8">
@@ -66,6 +121,8 @@ export default function App() {
           </a>
         </div>
       </div>
+
+      <RecentOrders />
 
       {/* BARRA DE BÚSQUEDA */}
       <div className="mb-4 relative">
@@ -155,7 +212,7 @@ export default function App() {
         </div>
 
         <div className="hidden lg:block shrink-0 sticky top-26">
-          <Cart />
+          <Cart categories={categories} popularKeys={popularKeys} />
         </div>
       </div>
 
@@ -163,8 +220,9 @@ export default function App() {
       {totalItems > 0 && (
         <div className="lg:hidden fixed bottom-4 left-0 right-0 px-4 z-40">
           <button
+            key={totalItems}
             onClick={openCart}
-            className="w-full bg-crimson-dark text-cream flex items-center justify-between p-4 rounded-xl shadow-xl border border-crimson/30 active:scale-98 transition-transform cursor-pointer"
+            className="animate-cart-bump w-full bg-crimson-dark text-cream flex items-center justify-between p-4 rounded-xl shadow-xl border border-crimson/30 active:scale-98 transition-transform cursor-pointer"
           >
             <div className="flex items-center gap-3">
               <span className="bg-white/20 px-2.5 py-0.5 rounded-full text-xs font-bold">
@@ -181,9 +239,50 @@ export default function App() {
         </div>
       )}
 
-      {isCartOpen && <Cart />}
+      {isCartOpen && (
+        <Cart categories={categories} popularKeys={popularKeys} />
+      )}
       {isConfirmationOpen && <CartConfirmation onNewOrder={fetchMenu} />}
-      {isCheckoutOpen && <CheckoutModal tableId={tableId} />}
+      {isCheckoutOpen && (
+        <CheckoutModal tableId={tableId} isOpenNow={isOpenNow} />
+      )}
+
+      {tableId !== "caja" && (
+        <div className="fixed bottom-24 md:bottom-6 left-4 md:left-6 z-40 flex gap-2">
+          <button
+            type="button"
+            onClick={() => void requestTableService("por_cobrar")}
+            disabled={requestingTableStatus !== null}
+            className="rounded-xl border border-gold/30 bg-[#181818] px-4 py-3 text-xs font-bold text-gold shadow-xl disabled:opacity-60"
+          >
+            {requestingTableStatus === "por_cobrar" ? "Enviando…" : "🛎️ Mesero"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void requestTableService("esperando_cuenta")}
+            disabled={requestingTableStatus !== null}
+            className="rounded-xl border border-gold/30 bg-[#181818] px-4 py-3 text-xs font-bold text-gold shadow-xl disabled:opacity-60"
+          >
+            {requestingTableStatus === "esperando_cuenta"
+              ? "Enviando…"
+              : "🧾 Cuenta"}
+          </button>
+        </div>
+      )}
+      {tableRequestToast && (
+        <div
+          key={tableRequestToast.id}
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-40 md:bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-3 text-sm font-semibold shadow-xl ${
+            tableRequestToast.kind === "success"
+              ? "bg-emerald-700 text-white"
+              : "bg-rose-700 text-white"
+          }`}
+        >
+          {tableRequestToast.message}
+        </div>
+      )}
 
       <a href="https://api.whatsapp.com/send/?phone=573016809936&text=Hola%21+Me+gustar%C3%ADa+realizar+un+pedido&type=phone_number&app_absent=0">
         <button className="fixed bottom-20 md:bottom-6 right-4 md:right-6 bg-green-500 text-white p-4 rounded-full shadow-xl border border-green-500/30 active:scale-98 transition-transform cursor-pointer">

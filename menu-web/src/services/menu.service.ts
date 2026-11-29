@@ -1,6 +1,32 @@
 import { supabase } from "../lib/supabase";
 import type { ProductType } from "../types/product.type";
 
+type RecipeStockInput = {
+  recipe_ingredients?: {
+    deleted_at: string | null;
+    quantity: number;
+    products: { stock: number | null } | { stock: number | null }[] | null;
+  }[] | null;
+};
+
+const recipeStock = (recipe: RecipeStockInput): number => {
+  const ingredients = (recipe.recipe_ingredients ?? []).filter((ingredient) => {
+    if (ingredient.deleted_at) return false;
+    return Array.isArray(ingredient.products)
+      ? ingredient.products.length > 0
+      : ingredient.products !== null;
+  });
+  if (!ingredients.length) return 0;
+  return Math.min(
+    ...ingredients.map((ingredient) => {
+      const product = Array.isArray(ingredient.products)
+        ? ingredient.products[0]
+        : ingredient.products;
+      return Math.floor((product?.stock ?? 0) / ingredient.quantity);
+    }),
+  );
+};
+
 // Definimos el tipo de retorno unificado que espera el CardContainer
 export type MenuExtendedItem = {
   id: string;
@@ -33,7 +59,9 @@ export const MenuService = {
       // 2. Consultar Recetas (Combos) de la categoría
       const { data: recipes, error: recError } = await supabase
         .from("recipes")
-        .select("id, name, description, image_url, selling_price, category_id")
+        .select(
+          "id, name, description, image_url, selling_price, category_id, recipe_ingredients(quantity, deleted_at, products(stock))",
+        )
         .is("deleted_at", null)
         .eq("category_id", categoryId);
 
@@ -60,7 +88,7 @@ export const MenuService = {
         description: r.description || undefined,
         image_url: r.image_url || undefined,
         price: Number(r.selling_price),
-        stock: 99,
+        stock: recipeStock(r),
         category_id: r.category_id || categoryId,
         is_recipe: true,
       }));
@@ -87,7 +115,10 @@ export const MenuService = {
       // 2. Consultar Recetas (Combos)
       const { data: recipes, error: recError } = await supabase
         .from("recipes")
-        .select("id, name, description, image_url, selling_price, category_id").is("deleted_at", null);
+        .select(
+          "id, name, description, image_url, selling_price, category_id, recipe_ingredients(quantity, deleted_at, products(stock))",
+        )
+        .is("deleted_at", null);
 
       if (recError) throw recError;
 
@@ -112,7 +143,7 @@ export const MenuService = {
         description: r.description || undefined,
         image_url: r.image_url || undefined,
         price: Number(r.selling_price),
-        stock: 99,
+        stock: recipeStock(r),
         category_id: r.category_id,
         is_recipe: true,
       }));

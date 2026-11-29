@@ -7,16 +7,26 @@ interface Props {
     name: string;
     price: number;
     quantity: number;
+    note?: string;
   };
 }
 
 export default function CartItem({ item }: Props) {
   const removeItem = useCartStore((state) => state.removeItem);
+  const setNote = useCartStore((state) => state.setNote);
 
   return (
     <div className="w-full border-b border-gold/10 bg-[#1e1e1e] py-3.5 pl-4 pr-2 rounded-xl flex items-center justify-between gap-4">
       <div className="flex-1 min-w-0">
         <h4 className="font-semibold text-white text-sm truncate">{item.name}</h4>
+        <input
+          type="text"
+          value={item.note ?? ""}
+          onChange={(event) => setNote(item.id, item.type, event.target.value)}
+          placeholder="Ej: sin cebolla"
+          aria-label={`Nota para ${item.name}`}
+          className="mt-1 w-full rounded-md border border-gold/20 bg-[#181818] px-2 py-1 text-xs text-white placeholder:text-muted focus:border-gold focus:outline-none"
+        />
         <div className="flex gap-2 items-center mt-1">
           <span className="text-gold font-bold text-xs">
             {item.quantity}x

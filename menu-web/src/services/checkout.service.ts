@@ -99,7 +99,7 @@ export const CheckoutService = {
         await supabase
           .from("tables")
           .update({ status: "ocupada" })
-          .eq("id", mesaNumber);
+          .eq("number_mesa", mesaNumber);
       }
 
       return { success: true, orderId: order.id };

@@ -1,6 +1,7 @@
 import CartButton from "../CartButton";
 import CartTotal from "../CartTotal";
 import CartConfirmationItem from "./CartConfirmationItem";
+import NequiPayBox from "./NequiPayBox";
 import { useCartStore } from "../../../store/cart.store";
 
 type Props = {
@@ -10,6 +11,7 @@ type Props = {
 export default function CartConfirmation({ onNewOrder }: Props) {
   const { isConfirmationOpen, closeConfirmation, resetCart } = useCartStore();
   const items = useCartStore((state) => state.items);
+  const lastOrder = useCartStore((state) => state.lastOrder);
 
   const handleClose = () => {
     closeConfirmation();
@@ -44,6 +46,15 @@ export default function CartConfirmation({ onNewOrder }: Props) {
           <CartTotal />
         </div>
 
+        <NequiPayBox />
+        {lastOrder && (
+          <a
+            href={`/pedido/${lastOrder.id}`}
+            className="block text-center mb-3 text-sm font-semibold text-gold underline"
+          >
+            📍 Seguir mi pedido en vivo
+          </a>
+        )}
         <CartButton text="Iniciar Nuevo Pedido" onClick={handleClose} />
       </div>
     </dialog>
