@@ -19,9 +19,9 @@ import { C } from "@/src/core/theme/palette";
 
 type Props = {
   visible: boolean;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, name: string) => void;
   onClose: () => void;
-  onCreated: (id: string) => void;
+  onCreated: (id: string, name: string) => void;
 };
 
 const CategoriesModal = ({ visible, onClose, onCreated, onSelect }: Props) => {
@@ -82,7 +82,7 @@ const CategoriesModal = ({ visible, onClose, onCreated, onSelect }: Props) => {
     try {
       const category = await CategoriesService.create(name.trim());
       reset();
-      onCreated(category.id);
+      onCreated(category.id, category.name);
     } catch (err) {
       Alert.alert("Error", "No se pudo crear la categoría.");
       console.error(err);
@@ -152,7 +152,7 @@ const CategoriesModal = ({ visible, onClose, onCreated, onSelect }: Props) => {
                       className="flex flex-row gap-4 items-center justify-between rounded-full bg-red-500"
                     >
                       <Pressable
-                        onPress={() => onSelect(cat.id)}
+                        onPress={() => onSelect(cat.id, cat.name)}
                         className="pl-4 h-10 justify-center"
                       >
                         <Text className="text-white text-base font-semibold text-center">

@@ -176,17 +176,6 @@ export const useCartModal = (onSaleCreated: () => void) => {
       return;
     }
 
-    if (isDomi) {
-      const selectedClient = clients.find((c) => c.id === selectedClientId);
-      if (!deliveryPhone.trim() && !selectedClient?.phone?.trim()) {
-        Alert.alert(
-          "Teléfono requerido",
-          "Ingresa un teléfono o selecciona un cliente con teléfono.",
-        );
-        return;
-      }
-    }
-
     setIsSubmitting(true);
 
     try {

@@ -40,6 +40,10 @@ export default function TablesScreen({ onChangeTab, activeGTab }: Props) {
   // Estadísticas
   const libres = tables.filter((t) => t.status === "libre").length;
   const ocupadas = tables.filter((t) => t.status === "ocupada").length;
+  const esperandoCuenta = tables.filter(
+    (t) => t.status === "esperando_cuenta",
+  ).length;
+  const porCobrar = tables.filter((t) => t.status === "por_cobrar").length;
 
   const handleTablePress = (table: TableType) => {
     if (table.status === "libre") {
@@ -115,7 +119,12 @@ export default function TablesScreen({ onChangeTab, activeGTab }: Props) {
               Mesas
             </Text>
             <Text style={{ fontSize: 15, color: C.muted, marginTop: 4 }}>
-              {libres} libres · {ocupadas} ocupadas de {tables.length}
+              {libres} libres · {ocupadas} ocupadas ·{" "}
+              <Text style={{ color: "#f59e0b" }}>{esperandoCuenta} cuenta</Text>
+              {" · "}
+              <Text style={{ color: "#f43f5e" }}>{porCobrar} por cobrar</Text>
+              {" de "}
+              {tables.length}
             </Text>
 
             {/* Stats Bar */}
@@ -191,49 +200,46 @@ export default function TablesScreen({ onChangeTab, activeGTab }: Props) {
             </View>
           </View>
         }
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => handleTablePress(item)}
-            style={{
-              paddingVertical: 18,
-              paddingHorizontal: 14,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 12,
-              backgroundColor:
-                item.status === "libre" ? "#22c55e22" : "#3b82f622",
-              borderWidth: 2,
-              borderColor: item.status === "libre" ? "#22c55e" : "#3b82f6",
-            }}
-          >
-            {/* Número de Mesa */}
-            <Text style={{ fontSize: 32, fontWeight: "900", color: C.text }}>
-              {item.number_mesa}
-            </Text>
-
-            {/* Icono */}
-            <Ionicons
-              name={item.status === "libre" ? "checkmark-circle" : "people"}
-              size={22}
-              color={item.status === "libre" ? "#22c55e" : "#3b82f6"}
-              style={{ marginTop: 6 }}
-            />
-
-            {/* Estado */}
-            <Text
+        renderItem={({ item }) => {
+          const presentation = getTableStatusPresentation(item.status);
+          return (
+            <Pressable
+              onPress={() => handleTablePress(item)}
               style={{
-                fontSize: 13,
-                fontWeight: "700",
-                color: item.status === "libre" ? "#22c55e" : "#3b82f6",
-                marginTop: 4,
-                textTransform: "uppercase",
-                letterSpacing: 0.5,
+                paddingVertical: 18,
+                paddingHorizontal: 14,
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 12,
+                backgroundColor: presentation.background,
+                borderWidth: 2,
+                borderColor: presentation.color,
               }}
             >
-              {item.status === "libre" ? "Libre" : "Ocupada"}
-            </Text>
-          </Pressable>
-        )}
+              <Text style={{ fontSize: 32, fontWeight: "900", color: C.text }}>
+                {item.number_mesa}
+              </Text>
+              <Ionicons
+                name={presentation.icon}
+                size={22}
+                color={presentation.color}
+                style={{ marginTop: 6 }}
+              />
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: "700",
+                  color: presentation.color,
+                  marginTop: 4,
+                  textTransform: "uppercase",
+                  letterSpacing: 0.5,
+                }}
+              >
+                {presentation.label}
+              </Text>
+            </Pressable>
+          );
+        }}
         keyExtractor={(item) => String(item.id)}
         numColumns={3}
         contentContainerStyle={{
@@ -271,3 +277,36 @@ export default function TablesScreen({ onChangeTab, activeGTab }: Props) {
     </View>
   );
 }
+
+const getTableStatusPresentation = (status: TableType["status"]) => {
+  switch (status) {
+    case "libre":
+      return {
+        background: "#22c55e22",
+        color: "#22c55e",
+        icon: "checkmark-circle" as const,
+        label: "Libre",
+      };
+    case "ocupada":
+      return {
+        background: "#3b82f622",
+        color: "#3b82f6",
+        icon: "people" as const,
+        label: "Ocupada",
+      };
+    case "esperando_cuenta":
+      return {
+        background: "#f59e0b22",
+        color: "#f59e0b",
+        icon: "document-text" as const,
+        label: "Cuenta",
+      };
+    case "por_cobrar":
+      return {
+        background: "#f43f5e22",
+        color: "#f43f5e",
+        icon: "wallet" as const,
+        label: "Por Cobrar",
+      };
+  }
+};

@@ -11,6 +11,12 @@ interface SyncConflict {
 }
 
 const SYNC_LOG: SyncConflict[] = [];
+const LAST_ERRORS: Record<string, string> = {};
+const ALL_TABLES = [
+  "categories","products","recipes","recipe_ingredients","clients","suppliers","employees",
+  "payroll_payments","expenses","expense_items","tables","cashier_shifts","cash_movements",
+  "sales","deliveries","sale_products","sale_recipes",
+];
 
 const tableColumnsCache = new Map<string, Set<string>>();
 
@@ -32,14 +38,30 @@ const getTableColumns = (tableName: string): Set<string> => {
 
 let running = false,
   queued = false;
+let lastRun = 0;
+let startedAt = 0;
+let runGeneration = 0;
+let queuedRunTimer: ReturnType<typeof setTimeout> | null = null;
 
 const PAGE = 1000;
-const fetchAll = async (table: string) => {
+const OVERLAP_MS = 10 * 60 * 1000;
+const getCursor = (table: string): string | null =>
+  (DATABASE.db.getFirstSync(
+    "SELECT last_pull FROM sync_meta WHERE table_name = ?",
+    [table],
+  ) as any)?.last_pull ?? null;
+const setCursor = (table: string, value: string) =>
+  DATABASE.db.runSync(
+    "INSERT OR REPLACE INTO sync_meta (table_name, last_pull) VALUES (?, ?)",
+    [table, value],
+  );
+
+const fetchAll = async (table: string, since?: string | null) => {
   const all: any[] = [];
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
-      .from(table)
-      .select("*")
+    let query = supabase.from(table).select("*");
+    if (since) query = query.gte("updated_at", since);
+    const { data, error } = await query
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
     if (error) throw error;
@@ -50,22 +72,101 @@ const fetchAll = async (table: string) => {
 };
 
 export const SyncService = {
+  getCloudDiff: async () => {
+    const out: {
+      table: string;
+      local: number;
+      cloud: number | null;
+      error: string | null;
+    }[] = [];
+    for (const t of ALL_TABLES) {
+      let local = 0;
+      try {
+        local =
+          (DATABASE.db.getFirstSync(
+            `SELECT COUNT(*) AS c FROM ${t} WHERE deleted_at IS NULL`,
+          ) as any)?.c ?? 0;
+      } catch {}
+      const { count, error } = await supabase
+        .from(t)
+        .select("id", { count: "exact", head: true })
+        .is("deleted_at", null);
+      out.push({
+        table: t,
+        local,
+        cloud: count ?? null,
+        error: error?.message ?? null,
+      });
+    }
+    return out;
+  },
+
+  getStatus: () =>
+    ALL_TABLES.map((t) => {
+      let pending = 0;
+      try {
+        pending =
+          (DATABASE.db.getFirstSync(
+            `SELECT COUNT(*) AS c FROM ${t} WHERE sincronizado = 0`,
+          ) as any)?.c ?? 0;
+      } catch {}
+      return {
+        table: t,
+        pending,
+        error: LAST_ERRORS[t] ?? LAST_ERRORS["↓" + t] ?? null,
+      };
+    }),
+
   /**
    * Ejecuta la sincronización bidireccional completa (Pull -> Push)
    */
-  run: async () => {
+  run: async (force = false) => {
+    const now = Date.now();
     if (running) {
+      if (now - startedAt < 120_000) {
+        queued = true;
+        return;
+      }
+      console.error(
+        "La sincronización superó 120 segundos; reiniciando el ciclo.",
+      );
+      runGeneration++;
+      running = false;
+    }
+
+    const elapsed = now - lastRun;
+    if (!force && elapsed < 15_000) {
       queued = true;
+      if (!running && queuedRunTimer === null) {
+        queuedRunTimer = setTimeout(() => {
+          queuedRunTimer = null;
+          if (queued) {
+            void SyncService.run().catch((error) =>
+              console.error("Error en sincronización programada:", error),
+            );
+          }
+        }, 15_000 - elapsed);
+      }
       return;
     }
+    lastRun = now;
+    if (queuedRunTimer !== null) {
+      clearTimeout(queuedRunTimer);
+      queuedRunTimer = null;
+    }
+
+    const currentRun = ++runGeneration;
     running = true;
+    startedAt = Date.now();
     try {
       do {
         queued = false;
         await SyncService._runOnce();
-      } while (queued);
+      } while (queued && currentRun === runGeneration);
     } finally {
-      running = false;
+      if (currentRun === runGeneration) {
+        running = false;
+      }
     }
   },
   _runOnce: async () => {
@@ -167,8 +268,8 @@ export const SyncService = {
       console.log(`📥 Descargando [${tableName}]...`);
 
       // 1. Traer todos los datos de Supabase
-      const cloudRecords = await fetchAll(tableName); // si falla, cae al catch y retorna false
-      if (!cloudRecords || cloudRecords.length === 0) return true;
+      const since = getCursor(tableName);
+      const cloudRecords = await fetchAll(tableName, since);
 
       // 2. Para cada registro, comparar timestamps
       DATABASE.db.execSync("PRAGMA foreign_keys = OFF;");
@@ -239,16 +340,32 @@ export const SyncService = {
             }
           }
 
-          const cloudIds = new Set(cloudRecords.map((r: any) => String(r.id)));
-          const synced: { id: string }[] = DATABASE.db.getAllSync(
-            `SELECT id FROM ${tableName} WHERE sincronizado = 1`,
-          );
-          for (const { id } of synced) {
-            if (!cloudIds.has(String(id))) {
-              DATABASE.db.runSync(`DELETE FROM ${tableName} WHERE id = ?`, [id]);
+          if (!since) {
+            const cloudIds = new Set(cloudRecords.map((r: any) => String(r.id)));
+            const synced: { id: string }[] = DATABASE.db.getAllSync(
+              `SELECT id FROM ${tableName} WHERE sincronizado = 1`,
+            );
+            for (const { id } of synced) {
+              if (!cloudIds.has(String(id))) {
+                DATABASE.db.runSync(
+                  `DELETE FROM ${tableName} WHERE id = ?`,
+                  [id],
+                );
+              }
             }
           }
         });
+        const maxT = cloudRecords.reduce(
+          (max: number, r: any) =>
+            Math.max(max, new Date(r.updated_at || 0).getTime()),
+          0,
+        );
+        if (maxT > 0) {
+          setCursor(
+            tableName,
+            new Date(maxT - OVERLAP_MS).toISOString(),
+          );
+        }
         return true;
       } catch (err) {
         console.error(`❌ Error en mergePullTable [${tableName}]:`, err);
@@ -257,6 +374,7 @@ export const SyncService = {
         DATABASE.db.execSync("PRAGMA foreign_keys = ON;");
       }
     } catch (err) {
+      LAST_ERRORS["↓" + tableName] = String(err);
       console.error(`❌ Error en mergePullTable [${tableName}]:`, err);
       return false;
     }
@@ -289,6 +407,7 @@ export const SyncService = {
 
     console.log(`📤 Pusheando ${pending.length} cambios de [${tableName}]...`);
     try {
+      let hasErrors = false;
       for (let i = 0; i < pending.length; i += 200) {
         const chunk = pending.slice(i, i + 200);
         // se sube TAMBIÉN deleted_at: el borrado viaja como un update
@@ -302,8 +421,31 @@ export const SyncService = {
 
         const { error } = await supabase.from(tableName).upsert(payload);
         if (error) {
-          console.error(`❌ Error en upsert [${tableName}]:`, error.message);
-          return false;
+          const okIds: string[] = [];
+          let fails = 0;
+          for (let j = 0; j < payload.length && fails < 3; j++) {
+            const { error: e2 } = await supabase
+              .from(tableName)
+              .upsert(payload[j]);
+            if (e2) {
+              fails++;
+              hasErrors = true;
+              LAST_ERRORS[tableName] = `${e2.message} (id ${chunk[j].id})`;
+              console.error(
+                `❌ [${tableName}] fila ${chunk[j].id}:`,
+                e2.message,
+              );
+            } else {
+              okIds.push(chunk[j].id);
+            }
+          }
+          if (okIds.length) {
+            DATABASE.db.runSync(
+              `UPDATE ${tableName} SET sincronizado = 1 WHERE id IN (${okIds.map(() => "?").join(",")})`,
+              okIds,
+            );
+          }
+          continue;
         }
         const ids = chunk.map((r) => r.id);
         DATABASE.db.runSync(
@@ -311,9 +453,17 @@ export const SyncService = {
           ids,
         );
       }
+      if (hasErrors) {
+        console.warn(
+          `⚠️ [${tableName}] Push parcial; quedaron registros pendientes`,
+        );
+        return false;
+      }
+      delete LAST_ERRORS[tableName];
       console.log(`✅ [${tableName}] Push completado`);
       return true;
     } catch (err) {
+      LAST_ERRORS[tableName] = String(err);
       console.error(`❌ Error en pushTable [${tableName}]:`, err);
       return false;
     }
@@ -325,6 +475,11 @@ export const SyncService = {
       "sales", "deliveries", "sale_products", "sale_recipes", "expenses", "expense_items"]) {
       DATABASE.db.runSync(`UPDATE ${t} SET sincronizado = 0, updated_at = ?`, [now]);
     }
+    await SyncService.run();
+  },
+
+  fullPull: async () => {
+    DATABASE.db.runSync("DELETE FROM sync_meta");
     await SyncService.run();
   },
 };

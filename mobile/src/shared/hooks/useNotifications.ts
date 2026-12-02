@@ -55,7 +55,7 @@ export const useNotifications = () => {
     const { data: token } = await Notifications.getExpoPushTokenAsync({
       projectId: "b8ba3324-6576-458a-8010-7aa73314f49d",
     });
-    await supabase
+    const { error } = await supabase
       .from("push_tokens")
       .upsert(
         [
@@ -68,6 +68,7 @@ export const useNotifications = () => {
         ],
         { onConflict: "token" },
       );
+    if (error) console.error("push_tokens:", error.message);
   }, []);
 
   // 🚀 LA TRAÍDA DEL MÁS ALLÁ: Escuchar cuando el dueño toca la notificación

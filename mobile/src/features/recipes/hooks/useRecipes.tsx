@@ -15,6 +15,7 @@ export const useRecipes = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [search, setSearch] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [editingRecipe, setEditingRecipe] = useState<RecipeType | null>(null);
 
@@ -66,9 +67,23 @@ export const useRecipes = () => {
     );
   };
 
-  const filtered = recipes.filter((r) =>
-    r.name.toLowerCase().includes(search.toLowerCase()),
-  );
+  const filtered = recipes.filter((recipe) => {
+    const query = search.trim().toLocaleLowerCase();
+    const matchesSearch =
+      !query ||
+      [
+        recipe.name,
+        recipe.description ?? "",
+        ...(recipe.ingredients ?? []).map(
+          (ingredient) => ingredient.product_name ?? "",
+        ),
+      ].some((value) => value.toLocaleLowerCase().includes(query));
+    const matchesCategory =
+      selectedCategory === null ||
+      String(recipe.category_id ?? "") === selectedCategory;
+
+    return matchesSearch && matchesCategory;
+  });
 
   return {
     recipes,
@@ -83,6 +98,8 @@ export const useRecipes = () => {
     handleDelete,
     filtered,
     setSearch,
+    selectedCategory,
+    setSelectedCategory,
     setShowCreate,
     setEditingRecipe,
   };

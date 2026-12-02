@@ -5,9 +5,11 @@ import { C } from "@/src/core/theme/palette";
 
 type Props = {
   search?: string;
+  categoryName?: string | null;
 };
 
-export default function RecipesListEmpty({ search }: Props) {
+export default function RecipesListEmpty({ search, categoryName }: Props) {
+  const hasFilters = Boolean(search?.trim() || categoryName);
   return (
     <View
       style={{
@@ -39,11 +41,13 @@ export default function RecipesListEmpty({ search }: Props) {
           marginBottom: 8,
         }}
       >
-        {search ? `Sin resultados para "${search}"` : "No hay recetas creadas"}
+        {hasFilters
+          ? "No se encontraron recetas"
+          : "No hay recetas creadas"}
       </Text>
       <Text style={{ color: C.muted, fontSize: 15, textAlign: "center" }}>
-        {search
-          ? "Prueba con otro nombre"
+        {hasFilters
+          ? "Prueba con otro nombre o categoría"
           : "Crea tu primera receta con el botón +"}
       </Text>
     </View>

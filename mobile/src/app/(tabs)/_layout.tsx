@@ -36,7 +36,7 @@ const tabs = [
   },
   {
     name: "(sales)/sales",
-    title: "Ventas",
+    title: "Ventas/Pedidos",
     icon: "receipt-outline",
     roles: ["admin", "cashier"],
   },
@@ -48,7 +48,7 @@ const tabs = [
   },
   {
     name: "(expenses)/expenses",
-    title: "Gastos",
+    title: "Gastos/Caja",
     icon: "cash-outline",
     roles: ["admin"],
   },

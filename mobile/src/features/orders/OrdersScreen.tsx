@@ -91,7 +91,9 @@ export default function OrdersScreen({ onChangeTab, activeGTab }: Props) {
               : ["Ventas", "Ordenes"]
           }
           activeTab={activeGTab}
-          onChangeTab={(tab) => onChangeTab?.(tab as "Ventas" | "Ordenes")}
+          onChangeTab={(tab) =>
+            onChangeTab?.(tab as "Ventas" | "Ordenes" | "Domicilios")
+          }
         />
       )}
 
@@ -174,6 +176,11 @@ export default function OrdersScreen({ onChangeTab, activeGTab }: Props) {
                 )
               }
               onPrintBill={() => handlePrintCashierTicket(item)}
+              onOpenDeliveries={
+                userRole !== "kitchen" && onChangeTab
+                  ? () => onChangeTab("Domicilios")
+                  : undefined
+              }
             />
           )}
           contentContainerStyle={{ padding: 16, paddingBottom: 100 }}

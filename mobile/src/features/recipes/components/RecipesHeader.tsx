@@ -1,21 +1,28 @@
 // @theme-migrated
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { RecipeType } from "../types/recipe.type";
+import { CategoryType } from "@/src/features/categories/types/category.type";
 import { C } from "@/src/core/theme/palette";
 
 type Props = {
   recipes: RecipeType[];
+  categories: CategoryType[];
   search: string;
   setSearch: (search: string) => void;
+  selectedCategory: string | null;
+  setSelectedCategory: (category: string | null) => void;
   filtered: RecipeType[];
 };
 
 export default function RecipesHeader({
   recipes,
+  categories,
   search,
   setSearch,
+  selectedCategory,
+  setSelectedCategory,
   filtered,
 }: Props) {
   return (
@@ -196,6 +203,64 @@ export default function RecipesHeader({
           </Pressable>
         )}
       </View>
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
+        style={{ marginBottom: 16 }}
+      >
+        <Pressable
+          onPress={() => setSelectedCategory(null)}
+          style={{
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+            borderRadius: 999,
+            backgroundColor: selectedCategory === null ? "#ff5722" : C.card,
+            borderWidth: 1,
+            borderColor: selectedCategory === null ? "#ff5722" : C.line2,
+          }}
+        >
+          <Text
+            style={{
+              color: selectedCategory === null ? "#fff" : C.soft,
+              fontSize: 15,
+              fontWeight: "600",
+            }}
+          >
+            Todas
+          </Text>
+        </Pressable>
+        {categories.map((category) => {
+          const active = selectedCategory === String(category.id);
+          return (
+            <Pressable
+              key={category.id}
+              onPress={() =>
+                setSelectedCategory(active ? null : String(category.id))
+              }
+              style={{
+                paddingHorizontal: 14,
+                paddingVertical: 8,
+                borderRadius: 999,
+                backgroundColor: active ? "#ff5722" : C.card,
+                borderWidth: 1,
+                borderColor: active ? "#ff5722" : C.line2,
+              }}
+            >
+              <Text
+                style={{
+                  color: active ? "#fff" : C.soft,
+                  fontSize: 15,
+                  fontWeight: "600",
+                }}
+              >
+                {category.name}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
       {/* Section label */}
       <View

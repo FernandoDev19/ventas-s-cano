@@ -228,6 +228,17 @@ const DATABASE = {
           sincronizado INTEGER DEFAULT 0, updated_at TEXT NOT NULL, deleted_at TEXT,
           FOREIGN KEY (expense_id) REFERENCES expenses (id)
         );
+
+        CREATE TABLE IF NOT EXISTS sync_meta (
+          table_name TEXT PRIMARY KEY,
+          last_pull TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_sales_created ON sales(created_at);
+        CREATE INDEX IF NOT EXISTS idx_sp_sale ON sale_products(sale_id);
+        CREATE INDEX IF NOT EXISTS idx_sr_sale ON sale_recipes(sale_id);
+        CREATE INDEX IF NOT EXISTS idx_ri_recipe ON recipe_ingredients(recipe_id);
+        CREATE INDEX IF NOT EXISTS idx_mov_shift ON cash_movements(shift_id);
+        CREATE INDEX IF NOT EXISTS idx_exp_date ON expenses(date);
       `);
 
       const addCol = async (table: string, col: string, def: string) => {

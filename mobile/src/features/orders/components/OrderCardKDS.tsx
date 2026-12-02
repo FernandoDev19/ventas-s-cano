@@ -29,6 +29,7 @@ interface CardProps {
   ) => void;
   onChatCliente: () => void;
   onPrintBill: () => void;
+  onOpenDeliveries?: () => void;
 }
 
 const parseUTCDate = (dateStr: string) => {
@@ -86,6 +87,7 @@ export const OrderCardKDS = ({
   onAccionEstado,
   onChatCliente,
   onPrintBill,
+  onOpenDeliveries,
 }: CardProps) => {
   const [minutosEnEspera, setMinutosEnEspera] = useState(0);
   const alertedRef = useRef(false);
@@ -187,8 +189,8 @@ export const OrderCardKDS = ({
             onPress={() => onAccionEstado("ready")}
           />,
         ];
-      case "ready":
-        return [
+      case "ready": {
+        const readyActions: React.ReactNode[] = [
           !isKitchen && onPrintBill ? (
             <Btn
               key="i"
@@ -197,19 +199,37 @@ export const OrderCardKDS = ({
               onPress={onPrintBill}
             />
           ) : null,
-          <Btn
-            key="d"
-            label={
-              kind === "mesa"
-                ? "Finalizar mesa 🍽️"
-                : kind === "domicilio"
-                  ? "Despachar 🛵"
-                  : "Entregar ✓"
-            }
-            bg={kind === "mesa" ? "#9333ea" : "#2563eb"}
-            onPress={() => onAccionEstado("delivered")}
-          />,
         ];
+        if (kind === "domicilio") {
+          readyActions.push(
+            onOpenDeliveries ? (
+              <Btn
+                key="delivery"
+                label="Gestionar domicilio 🛵"
+                bg="#2563eb"
+                onPress={onOpenDeliveries}
+              />
+            ) : (
+              <Text
+                key="delivery-pending"
+                style={{ color: C.muted, fontSize: 14, fontWeight: "700" }}
+              >
+                Listo en cocina · pendiente de entrega
+              </Text>
+            ),
+          );
+        } else {
+          readyActions.push(
+            <Btn
+              key="d"
+              label={kind === "mesa" ? "Finalizar mesa 🍽️" : "Entregar ✓"}
+              bg={kind === "mesa" ? "#9333ea" : "#2563eb"}
+              onPress={() => onAccionEstado("delivered")}
+            />,
+          );
+        }
+        return readyActions;
+      }
       default:
         return [];
     }

@@ -1,5 +1,6 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useFocusEffect } from "expo-router";
+import { DeviceEventEmitter } from "react-native";
 import { DeliveriesService } from "../services/deliveries.service";
 import { DeliveryRow, DeliveryStatus } from "../types/delivery.type";
 import { useOnDataChanged } from "@/src/shared/hooks/useRealtimeSync";
@@ -15,6 +16,14 @@ export const useDeliveries = () => {
   }, [status]);
 
   useOnDataChanged(["deliveries", "sales", "cashier_shifts"], load);
+  useEffect(() => {
+    const subscription = DeviceEventEmitter.addListener(
+      "NUEVO_PEDIDO_DESDE_WEB",
+      load,
+    );
+    return () => subscription.remove();
+  }, [load]);
+
   useFocusEffect(
     useCallback(() => {
       load();

@@ -258,8 +258,7 @@ export const CashierService = {
       nequiMovementsNet: nequiMov,
       expectedCash,
       expectedNequi,
-      expectedTotal:
-        expectedCash + expectedNequi + otherSales - otherExpenses + fiadoPending + inRoute,
+      expectedTotal: expectedCash + expectedNequi + otherSales - otherExpenses + inRoute,
       movements,
     };
   },
@@ -285,7 +284,6 @@ export const CashierService = {
       actual.cash +
       actual.nequi +
       (t.otherSales - t.otherExpenses) +
-      t.fiadoPending +
       t.inRoute;
     const difference = counted - t.expectedTotal;
     const summary = JSON.stringify({

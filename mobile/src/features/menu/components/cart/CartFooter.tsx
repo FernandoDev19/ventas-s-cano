@@ -257,7 +257,7 @@ export default function CartFooter({
             <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
               <View style={{ flex: 1 }}>
                 <FormField
-                  label="Teléfono"
+                  label="Teléfono (opcional)"
                   keyboardType="phone-pad"
                   value={deliveryPhone}
                   onChangeText={setDeliveryPhone}

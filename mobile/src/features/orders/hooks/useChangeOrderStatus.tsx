@@ -111,6 +111,13 @@ export const useChangeOrderStatus = ({
           await handleReady(orden);
           break;
         case "delivered":
+          if (orden.delivery_type === "domicilio") {
+            Alert.alert(
+              "Gestiona el domicilio",
+              "Marca el pedido como entregado desde la pestaña Domicilios para mantener ambos estados sincronizados.",
+            );
+            break;
+          }
           await handleDelivered(orden);
           break;
         default:
@@ -244,6 +251,16 @@ export const useChangeOrderStatus = ({
       Alert.alert(
         "¡Plato Listo!",
         "Se notificó a la caja que el pedido está preparado.",
+      );
+      cargarOrdenes(activeTab);
+      return;
+    }
+
+    if (orden.delivery_type === "domicilio") {
+      await updateOrderStatus(orden.id, "ready", "ready");
+      Alert.alert(
+        "Pedido listo para despacho",
+        "La entrega se gestiona desde la pestaña Domicilios.",
       );
       cargarOrdenes(activeTab);
       return;

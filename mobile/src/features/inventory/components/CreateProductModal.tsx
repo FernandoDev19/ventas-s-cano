@@ -40,6 +40,7 @@ export default function CreateProductModal({
   const [price, setPrice] = useState("");
   const [stock, setStock] = useState("0");
   const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [selectedCategoryName, setSelectedCategoryName] = useState<string | null>(null);
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isPickingImage, setIsPickingImage] = useState(false);
@@ -58,6 +59,7 @@ export default function CreateProductModal({
     setCost("");
     setStock("0");
     setCategoryId(null);
+    setSelectedCategoryName(null);
     setImageUri(null);
     setIsVisibleMenu(true);
   };
@@ -432,12 +434,15 @@ export default function CreateProductModal({
                 />
                 <Text
                   style={{
-                    color: categoryId ? "#fff" : C.muted,
+                    color: categoryId ? "#ff5722" : C.muted,
                     fontSize: 17,
                   }}
                 >
                   {categoryId
-                    ? categories.find((c) => c.id === categoryId)?.name
+                    ? selectedCategoryName ??
+                      categories.find((c) => String(c.id) === String(categoryId))
+                        ?.name ??
+                      "Categoría seleccionada"
                     : "Selecciona una categoría"}
                 </Text>
               </View>
@@ -445,14 +450,16 @@ export default function CreateProductModal({
             </Pressable>
 
             <CategoriesModal
-              onSelect={(id) => {
+              onSelect={(id, name) => {
                 setIsCategoriesModalOpen(false);
                 setCategoryId(id);
+                setSelectedCategoryName(name);
               }}
               visible={isCategoriesModalOpen}
-              onCreated={(id) => {
+              onCreated={(id, name) => {
                 setIsCategoriesModalOpen(false);
                 setCategoryId(id);
+                setSelectedCategoryName(name);
               }}
               onClose={() => setIsCategoriesModalOpen(false)}
             />

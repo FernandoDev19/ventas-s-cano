@@ -86,6 +86,29 @@ export default function MoreTab() {
       onPress: () => router.push("/(tabs)/(suppliers)/suppliers"),
     },
     {
+      title: "Estado de sincronización",
+      subtitle: "Qué falta por subir",
+      icon: "sync-outline",
+      roles: ["admin", "cashier"],
+      onPress: async () => {
+        await SyncService.run();
+        const bad = (await SyncService.getCloudDiff()).filter(
+          (r) => r.error || r.local !== r.cloud,
+        );
+        Alert.alert(
+          "Local vs nube",
+          bad.length
+            ? bad
+                .map(
+                  (s) =>
+                    `${s.table}: local ${s.local} / nube ${s.cloud ?? "?"}${s.error ? `\n  ⚠ ${s.error}` : ""}`,
+                )
+                .join("\n")
+            : "Local y nube coinciden ✅",
+        );
+      },
+    },
+    {
       title: "Reparar sincronización",
       subtitle: "Sube lo de este cel a la nube",
       icon: "cloud-upload-outline",

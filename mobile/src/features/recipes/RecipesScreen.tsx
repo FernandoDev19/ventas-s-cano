@@ -34,6 +34,8 @@ export default function RecipesScreen({ activeTab, onChangeTab }: Props) {
     categories,
     search,
     setSearch,
+    selectedCategory,
+    setSelectedCategory,
     allProducts,
     showCreate,
     recipes,
@@ -78,8 +80,11 @@ export default function RecipesScreen({ activeTab, onChangeTab }: Props) {
         ListHeaderComponent={
           <RecipesHeader
             recipes={recipes}
+            categories={categories}
             search={search}
             setSearch={setSearch}
+            selectedCategory={selectedCategory}
+            setSelectedCategory={setSelectedCategory}
             filtered={filtered}
           />
         }
@@ -93,7 +98,16 @@ export default function RecipesScreen({ activeTab, onChangeTab }: Props) {
             onDelete={() => handleDelete(item)}
           />
         )}
-        ListEmptyComponent={<RecipesListEmpty search={search} />}
+        ListEmptyComponent={
+          <RecipesListEmpty
+            search={search}
+            categoryName={
+              categories.find(
+                (category) => String(category.id) === selectedCategory,
+              )?.name
+            }
+          />
+        }
         contentContainerStyle={{ paddingBottom: 120 }}
         showsVerticalScrollIndicator={false}
       />

@@ -43,7 +43,28 @@ const safeStorage = {
   },
 };
 
+const fetchWithTimeout = (
+  input: Parameters<typeof fetch>[0],
+  init: Parameters<typeof fetch>[1] = {},
+) => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+  const forwardAbort = () => controller.abort();
+  if (init.signal?.aborted) {
+    controller.abort();
+  } else {
+    init.signal?.addEventListener("abort", forwardAbort, { once: true });
+  }
+  return fetch(input, { ...init, signal: controller.signal }).finally(() => {
+    clearTimeout(timeout);
+    init.signal?.removeEventListener("abort", forwardAbort);
+  });
+};
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
+  global: {
+    fetch: fetchWithTimeout,
+  },
   auth: {
     storage: safeStorage,
     autoRefreshToken: Platform.OS !== "web" || typeof window !== "undefined",
