@@ -12,9 +12,14 @@ interface Props {
     is_recipe?: boolean;
   };
   isPopular?: boolean;
+  allowNoStock: boolean;
 }
 
-export default function ProductCard({ item, isPopular = false }: Props) {
+export default function ProductCard({
+  item,
+  isPopular = false,
+  allowNoStock,
+}: Props) {
   const itemsInCart = useCartStore((state) => state.items);
   const addItem = useCartStore((state) => state.addItem);
   const removeItem = useCartStore((state) => state.removeItem);
@@ -27,7 +32,8 @@ export default function ProductCard({ item, isPopular = false }: Props) {
   const cartItem = itemsInCart.find((i) => i.id === item.id && i.type === itemType);
   const quantity = cartItem?.quantity || 0;
 
-  const isAvailable = item.stock > 0;
+  const hasStock = item.stock > 0;
+  const isAvailable = allowNoStock || hasStock;
 
   const handleIncrement = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -37,6 +43,7 @@ export default function ProductCard({ item, isPopular = false }: Props) {
       name: item.name,
       price: finalPrice,
       stock: item.stock,
+      allowNoStock,
       image_url: item.image_url,
     });
   };
@@ -81,10 +88,14 @@ export default function ProductCard({ item, isPopular = false }: Props) {
         {/* BADGE DE STOCK */}
         <span 
           className={`absolute top-2 right-2 px-2.5 py-0.5 rounded-full text-[10px] font-semibold tracking-wider uppercase ${
-            isAvailable ? "bg-emerald-800/85 text-emerald-200" : "bg-red-900/80 text-red-200"
+            hasStock
+              ? "bg-emerald-800/85 text-emerald-200"
+              : allowNoStock
+                ? "bg-amber-800/85 text-amber-200"
+                : "bg-red-900/80 text-red-200"
           }`}
         >
-          {isAvailable ? "Disponible" : "Agotado"}
+          {hasStock ? "Disponible" : allowNoStock ? "Sin stock" : "Agotado"}
         </span>
 
         {/* MARCA EN CASO DE AGOTADO */}
@@ -139,7 +150,7 @@ export default function ProductCard({ item, isPopular = false }: Props) {
                   </span>
                   <button
                     onClick={handleIncrement}
-                    disabled={quantity >= item.stock}
+                    disabled={!allowNoStock && quantity >= item.stock}
                     className="px-2.5 py-1 hover:bg-gold/50 transition-all duration-150 active:scale-95 font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     +

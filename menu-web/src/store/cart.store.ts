@@ -2,8 +2,28 @@ import { create } from "zustand";
 
 // Definimos el tipo de ítem unificado para el carrito (sacado de tu lógica de mobile)
 export type CartItem =
-  | { type: "product"; id: string | number; name: string; price: number; stock: number; image_url?: string; quantity: number; note?: string }
-  | { type: "recipe"; id: string | number; name: string; price: number; stock: number; image_url?: string; quantity: number; note?: string };
+  | {
+      type: "product";
+      id: string | number;
+      name: string;
+      price: number;
+      stock: number;
+      allowNoStock?: boolean;
+      image_url?: string;
+      quantity: number;
+      note?: string;
+    }
+  | {
+      type: "recipe";
+      id: string | number;
+      name: string;
+      price: number;
+      stock: number;
+      allowNoStock?: boolean;
+      image_url?: string;
+      quantity: number;
+      note?: string;
+    };
 
 type CartStore = {
   isCartOpen: boolean;
@@ -67,7 +87,9 @@ export const useCartStore = create<CartStore>()((set) => ({
               ? { 
                   ...i, 
                   // Controlamos el stock: si es producto respeta el límite, si es receta sube normal
-                  quantity: i.quantity < newItem.stock ? i.quantity + 1 : i.quantity 
+                  quantity: newItem.allowNoStock || i.quantity < newItem.stock
+                    ? i.quantity + 1
+                    : i.quantity
                 }
               : i
           ),

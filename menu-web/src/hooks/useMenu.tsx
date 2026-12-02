@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MenuService, type MenuExtendedItem } from "../services/menu.service";
+import { AppSettingsService } from "../services/app-settings.service";
 import { useCartStore } from "../store/cart.store";
 import { useParams } from "react-router-dom";
 
@@ -11,6 +12,8 @@ export const useMenu = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [menuItems, setMenuItems] = useState<MenuExtendedItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [allowNoStock, setAllowNoStock] = useState(false);
+  const settingEventCount = useRef(0);
 
   // Estado para el buscador
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -53,6 +56,32 @@ useEffect(() => {
     });
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = AppSettingsService.subscribeAllowNoStock((value) => {
+      if (active) {
+        settingEventCount.current += 1;
+        setAllowNoStock(value);
+      }
+    });
+    const requestEventCount = settingEventCount.current;
+
+    AppSettingsService.getAllowNoStock()
+      .then((value) => {
+        if (active && settingEventCount.current === requestEventCount) {
+          setAllowNoStock(value);
+        }
+      })
+      .catch((error) => {
+        console.error("Error cargando el ajuste global de stock:", error);
+      });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
   const fetchMenu = useCallback(() => {
     return selectedCategory === "all"
       ? MenuService.getMenu()
@@ -92,6 +121,7 @@ const popularItems: MenuExtendedItem[] =
   return {
     tableId: tableId || "caja",
     categories,
+    allowNoStock,
     loading,
     filteredItems,
     isOpenNow,

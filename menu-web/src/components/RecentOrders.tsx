@@ -3,7 +3,11 @@ import { loadOrders } from "../lib/customer.storage";
 import { MenuService } from "../services/menu.service";
 import { useCartStore } from "../store/cart.store";
 
-export default function RecentOrders() {
+export default function RecentOrders({
+  allowNoStock,
+}: {
+  allowNoStock: boolean;
+}) {
   const [orders] = useState(loadOrders);
   const addItem = useCartStore((s) => s.addItem);
   const openCart = useCartStore((s) => s.openCart);
@@ -14,9 +18,17 @@ export default function RecentOrders() {
     const menu = await MenuService.getMenu(); // datos frescos (precio y stock actuales)
     for (const it of last.items) {
       const fresh = menu.find((m) => m.id === it.id && m.is_recipe === (it.type === "recipe"));
-      if (!fresh || fresh.stock <= 0) continue;
+      if (!fresh || (!allowNoStock && fresh.stock <= 0)) continue;
       for (let i = 0; i < it.quantity; i++)
-        addItem({ id: fresh.id, type: it.type, name: fresh.name, price: fresh.price, stock: fresh.stock, image_url: fresh.image_url });
+        addItem({
+          id: fresh.id,
+          type: it.type,
+          name: fresh.name,
+          price: fresh.price,
+          stock: fresh.stock,
+          allowNoStock,
+          image_url: fresh.image_url,
+        });
     }
     openCart();
   };

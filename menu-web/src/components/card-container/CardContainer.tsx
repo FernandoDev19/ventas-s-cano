@@ -11,12 +11,14 @@ interface Props {
   items: Item[];
   popularItems?: Item[];
   popularKeys?: string[];
+  allowNoStock: boolean;
 }
 
 export default function CardContainer({
   items,
   popularItems = [],
   popularKeys = [],
+  allowNoStock,
 }: Props) {
   const isPopular = (i: Item) =>
     popularKeys.includes(`${i.is_recipe ? "recipe" : "product"}-${i.id}`);
@@ -54,6 +56,7 @@ export default function CardContainer({
                 key={`pop-${p.is_recipe ? "r" : "p"}-${p.id}`}
                 item={p}
                 isPopular
+                allowNoStock={allowNoStock}
               />
             ))}
           </div>
@@ -68,7 +71,12 @@ export default function CardContainer({
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 md:gap-4 px-4 mb-6">
             {recipesList.map((recipe) => (
-              <ProductCard key={`recipe-${recipe.id}`} item={recipe} isPopular={isPopular(recipe)} />
+              <ProductCard
+                key={`recipe-${recipe.id}`}
+                item={recipe}
+                isPopular={isPopular(recipe)}
+                allowNoStock={allowNoStock}
+              />
             ))}
           </div>
         </div>
@@ -82,7 +90,12 @@ export default function CardContainer({
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 md:gap-4 px-4 mb-6">
             {productsList.map((product) => (
-              <ProductCard key={`product-${product.id}`} item={product} isPopular={isPopular(product)} />
+              <ProductCard
+                key={`product-${product.id}`}
+                item={product}
+                isPopular={isPopular(product)}
+                allowNoStock={allowNoStock}
+              />
             ))}
           </div>
         </div>

@@ -8,9 +8,10 @@ import { useEffect, useRef, useState } from "react";
 type Props = {
   categories: { id: string; name: string }[];
   popularKeys: string[];
+  allowNoStock: boolean;
 };
 
-export default function Cart({ categories, popularKeys }: Props) {
+export default function Cart({ categories, popularKeys, allowNoStock }: Props) {
   const { closeCart, openCheckout, isCartOpen, addItem } = useCartStore();
   const items = useCartStore((state) => state.items);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -82,7 +83,7 @@ export default function Cart({ categories, popularKeys }: Props) {
       const key = `${menuItem.is_recipe ? "recipe" : "product"}-${menuItem.id}`;
       return (
         !alreadyInCart &&
-        menuItem.stock > 0 &&
+        (allowNoStock || menuItem.stock > 0) &&
         (beverageCategoryIds.has(menuItem.category_id) ||
           popularKeys.includes(key))
       );
@@ -133,6 +134,7 @@ export default function Cart({ categories, popularKeys }: Props) {
                         name: item.name,
                         price: item.price,
                         stock: item.stock,
+                        allowNoStock,
                         image_url: item.image_url,
                       })
                     }

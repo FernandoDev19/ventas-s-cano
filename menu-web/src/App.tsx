@@ -20,6 +20,7 @@ export default function App() {
     selectedCategory,
     setSelectedCategory,
     categories,
+    allowNoStock,
     loading,
     filteredItems,
     totalItems,
@@ -122,7 +123,7 @@ export default function App() {
         </div>
       </div>
 
-      <RecentOrders />
+      <RecentOrders allowNoStock={allowNoStock} />
 
       {/* BARRA DE BÚSQUEDA */}
       <div className="mb-4 relative">
@@ -207,12 +208,17 @@ export default function App() {
               items={filteredItems}
               popularItems={popularItems}
               popularKeys={popularKeys}
+              allowNoStock={allowNoStock}
             />
           )}
         </div>
 
         <div className="hidden lg:block shrink-0 sticky top-26">
-          <Cart categories={categories} popularKeys={popularKeys} />
+          <Cart
+            categories={categories}
+            popularKeys={popularKeys}
+            allowNoStock={allowNoStock}
+          />
         </div>
       </div>
 
@@ -240,7 +246,11 @@ export default function App() {
       )}
 
       {isCartOpen && (
-        <Cart categories={categories} popularKeys={popularKeys} />
+        <Cart
+          categories={categories}
+          popularKeys={popularKeys}
+          allowNoStock={allowNoStock}
+        />
       )}
       {isConfirmationOpen && <CartConfirmation onNewOrder={fetchMenu} />}
       {isCheckoutOpen && (

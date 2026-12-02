@@ -14,6 +14,9 @@ and [`supabase/order-status-rpc.sql`](./supabase/order-status-rpc.sql) in the
 Supabase SQL Editor. The RPC exposes only order status and summary fields for a
 given order ID; it does not grant anonymous access to the `orders` table.
 
+Apply [`../supabase/migrations/20261201190000_allow_no_stock_setting.sql`](../supabase/migrations/20261201190000_allow_no_stock_setting.sql)
+to share the mobile "Vender sin stock" setting with this menu.
+
 Set `VITE_NEQUI_INFO` in `menu-web/.env` to show the Nequi/Bre-B payment
 instructions in the confirmation. This value is bundled into the public web
 app, so use only a payment key or QR link intended to be public.
