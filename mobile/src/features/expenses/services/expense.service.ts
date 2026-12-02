@@ -31,6 +31,43 @@ const ExpensesService = {
     })) as ExpenseType[];
   },
 
+  /**
+   * Gastos de un día según sus turnos: los ligados a esos turnos (shift_id) y los
+   * sin turno registrados dentro de los rangos (misma regla del arqueo).
+   */
+  getExpensesForDay: async (scope: {
+    ranges: { startISO: string; endISO: string }[];
+    shiftIds: string[];
+  }): Promise<ExpenseType[]> => {
+    const conds: string[] = [];
+    const params: string[] = [];
+
+    if (scope.shiftIds.length > 0) {
+      conds.push(`shift_id IN (${scope.shiftIds.map(() => "?").join(",")})`);
+      params.push(...scope.shiftIds);
+    }
+    if (scope.ranges.length > 0) {
+      conds.push(
+        "(shift_id IS NULL AND (" +
+          scope.ranges.map(() => "updated_at BETWEEN ? AND ?").join(" OR ") +
+          "))",
+      );
+      for (const r of scope.ranges) params.push(r.startISO, r.endISO);
+    }
+    if (conds.length === 0) return [];
+
+    const rows = await DATABASE.db.getAllAsync(
+      `SELECT * FROM expenses
+       WHERE deleted_at IS NULL AND (${conds.join(" OR ")})
+       ORDER BY updated_at DESC`,
+      params,
+    );
+    return rows.map((exp: any) => ({
+      ...exp,
+      date: parseLocalDate(exp.date),
+    })) as ExpenseType[];
+  },
+
   getExpenseById: async (id: string): Promise<ExpenseType | null> => {
     const exp: any = await DATABASE.db.getFirstAsync(
       "SELECT * FROM expenses WHERE id = ? AND deleted_at IS NULL",

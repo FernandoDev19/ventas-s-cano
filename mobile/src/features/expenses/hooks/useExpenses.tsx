@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ExpenseKind, ExpenseType } from "../types/expense.type";
 import { CategoryType } from "../../categories/types/category.type";
 import ExpensesService from "../services/expense.service";
@@ -6,14 +6,14 @@ import { CategoriesService } from "../../categories/services/categories.service"
 import { Alert } from "react-native";
 import { useOnDataChanged } from "@/src/shared/hooks/useRealtimeSync";
 import { CashierService } from "../../cashier/services/cashier.service";
-
-export type ExpenseScope = "shift" | "history";
+import { toLocalDateStr } from "@/src/shared/helpers/date.helper";
 
 export const useExpenses = () => {
   const [expenses, setExpenses] = useState<ExpenseType[]>([]);
   const [categories, setCategories] = useState<CategoryType[]>([]);
-  const [scope, setScope] = useState<ExpenseScope>("shift");
-  const [shiftId, setShiftId] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string>(toLocalDateStr());
+  const dateRef = useRef(selectedDate);
+  dateRef.current = selectedDate;
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -30,14 +30,13 @@ export const useExpenses = () => {
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const [expensesData, catsData, currentShift] = await Promise.all([
-        ExpensesService.getAllExpenses(),
+      const dayScope = await CashierService.getDayScope(dateRef.current);
+      const [expensesData, catsData] = await Promise.all([
+        ExpensesService.getExpensesForDay(dayScope),
         CategoriesService.getAll(),
-        CashierService.getCurrentShift(),
       ]);
       setExpenses(expensesData);
       setCategories(catsData);
-      setShiftId(currentShift?.id ?? null);
     } catch (err) {
       console.error("Error loading expenses:", err);
     } finally {
@@ -49,6 +48,16 @@ export const useExpenses = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Al cambiar de día recarga en silencio (sin tapar la fila de días con el spinner)
+  const firstRun = useRef(true);
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    loadData(true);
+  }, [selectedDate, loadData]);
 
   const onRefresh = useCallback(() => {
     setIsRefreshing(true);
@@ -80,12 +89,7 @@ export const useExpenses = () => {
     );
   }, []);
 
-  const scoped =
-    scope === "history"
-      ? expenses
-      : expenses.filter(
-          (expense) => shiftId !== null && expense.shift_id === shiftId,
-        );
+  const scoped = expenses; // ya vienen filtrados por el día elegido
   const filteredExpenses = scoped.filter(
     (e) =>
       (selectedCategory === null || e.category_id === selectedCategory) &&
@@ -113,8 +117,8 @@ export const useExpenses = () => {
     categories,
     totalScope,
     byCategory,
-    scope,
-    setScope,
+    selectedDate,
+    setSelectedDate,
     selectedCategory,
     setSelectedCategory,
     isLoading,

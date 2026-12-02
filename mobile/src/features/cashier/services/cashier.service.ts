@@ -1,5 +1,6 @@
 import DATABASE from "@/src/core/config/db";
 import { SyncService } from "@/src/shared/services/sync.service";
+import { localRangeISO } from "@/src/shared/helpers/date.helper";
 import { v4 as uuidv4 } from "uuid";
 import {
   CashierShiftStatusType,
@@ -332,31 +333,90 @@ export const CashierService = {
     };
   },
 
-  /** Cuándo empieza lo que debe verse en "Ventas" (turno abierto, o último cierre) */
-  getSalesCutoff: async (): Promise<string | null> => {
+  /**
+   * A qué pertenece un día: los turnos ABIERTOS ese día (de inicio a fin, aunque
+   * cierren al día siguiente). Si ese día no se abrió ningún turno, se usa el día
+   * calendario, descontando lo que ya pertenece a un turno abierto otro día.
+   */
+  getDayScope: async (
+    date: string,
+  ): Promise<{
+    ranges: { startISO: string; endISO: string }[];
+    shiftIds: string[];
+  }> => {
     try {
-      const open = await CashierService.getCurrentShift();
-      if (open) return shiftStartISO(open);
+      const own = (await DATABASE.db.getAllAsync(
+        `SELECT * FROM cashier_shifts
+         WHERE opening_date = ? AND deleted_at IS NULL
+         ORDER BY opening_time ASC`,
+        [date],
+      )) as CashierShiftType[];
 
-      const last: any = await DATABASE.db.getFirstAsync(
-        `SELECT * FROM cashier_shifts 
-       WHERE status = 'closed' AND closing_date IS NOT NULL AND deleted_at IS NULL
-       ORDER BY closing_date DESC, closing_time DESC LIMIT 1`,
-      );
-      return last ? shiftEndISO(last as CashierShiftType) : null;
+      if (own.length > 0) {
+        return {
+          ranges: own.map((s) => ({
+            startISO: shiftStartISO(s),
+            endISO: shiftEndISO(s),
+          })),
+          shiftIds: own.map((s) => s.id),
+        };
+      }
+
+      // Sin turno ese día: calendario menos turnos de días anteriores que lo cubren
+      const day = localRangeISO(date, date);
+      const dayStart = new Date(day.startISO).getTime();
+      const dayEnd = new Date(day.endISO).getTime();
+
+      const earlier = (await DATABASE.db.getAllAsync(
+        `SELECT * FROM cashier_shifts
+         WHERE opening_date < ? AND deleted_at IS NULL
+           AND (status = 'open' OR closing_date IS NULL OR closing_date >= ?)`,
+        [date, date],
+      )) as CashierShiftType[];
+
+      const busy = earlier
+        .map((s) => [
+          new Date(shiftStartISO(s)).getTime(),
+          new Date(shiftEndISO(s)).getTime(),
+        ])
+        .filter(([a, b]) => b >= dayStart && a <= dayEnd)
+        .sort((x, y) => x[0] - y[0]);
+
+      const free: { startISO: string; endISO: string }[] = [];
+      let cursor = dayStart;
+      for (const [a, b] of busy) {
+        if (a > cursor)
+          free.push({
+            startISO: new Date(cursor).toISOString(),
+            endISO: new Date(a - 1).toISOString(),
+          });
+        cursor = Math.max(cursor, b + 1);
+      }
+      if (cursor <= dayEnd)
+        free.push({
+          startISO: new Date(cursor).toISOString(),
+          endISO: new Date(dayEnd).toISOString(),
+        });
+
+      return { ranges: free, shiftIds: [] };
     } catch (err) {
-      console.error("Error calculando corte de ventas:", err);
-      return null; // si falla, Ventas muestra todo en vez de romperse
+      console.error("Error calculando el alcance del día:", err);
+      const d = localRangeISO(date, date);
+      return { ranges: [d], shiftIds: [] };
     }
   },
 
-  /** Histórico de turnos */
-  getShiftHistory: async (limit: number = 10): Promise<CashierShiftType[]> => {
+  /** Turnos cerrados, los más recientes primero (máx. `limit`); opcionalmente de una fecha exacta */
+  getShiftHistory: async (
+    limit: number = 30,
+    date?: string | null,
+  ): Promise<CashierShiftType[]> => {
     const shifts = await DATABASE.db.getAllAsync(
-      `SELECT * FROM cashier_shifts 
-       WHERE deleted_at IS NULL
+      `SELECT * FROM cashier_shifts
+       WHERE status = 'closed' AND deleted_at IS NULL
+         ${date ? "AND opening_date = ?" : ""}
        ORDER BY opening_date DESC, opening_time DESC LIMIT ?`,
-      [limit],
+      date ? [date, limit] : [limit],
     );
     return shifts as CashierShiftType[];
   },

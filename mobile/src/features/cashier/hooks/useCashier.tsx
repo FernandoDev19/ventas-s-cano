@@ -1,10 +1,12 @@
 // mobile/src/features/cashier/hooks/useCashier.tsx
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { CashierService } from "../services/cashier.service";
 import { CashierShiftType, CashMovement } from "../types/shift.type";
 import { useFocusEffect } from "expo-router";
 import { useOnDataChanged } from "@/src/shared/hooks/useRealtimeSync";
+
+const HISTORY_LIMIT = 30;
 
 export const useCashier = () => {
   const [currentShift, setCurrentShift] = useState<CashierShiftType | null>(
@@ -13,6 +15,10 @@ export const useCashier = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [movements, setMovements] = useState<CashMovement[]>([]);
   const [shiftHistory, setShiftHistory] = useState<CashierShiftType[]>([]);
+  // Fecha exacta para buscar cierres (null = los últimos HISTORY_LIMIT)
+  const [historyDate, setHistoryDate] = useState<string | null>(null);
+  const historyDateRef = useRef<string | null>(null);
+  historyDateRef.current = historyDate;
 
   useOnDataChanged(["cashier_shifts", "cash_movements", "sales", "expenses"], () => {
   loadCurrentShift();
@@ -39,7 +45,10 @@ export const useCashier = () => {
 
   const loadShiftHistory = useCallback(async () => {
     try {
-      const history = await CashierService.getShiftHistory();
+      const history = await CashierService.getShiftHistory(
+        HISTORY_LIMIT,
+        historyDateRef.current,
+      );
       setShiftHistory(history);
     } catch (err) {
       console.error("Error cargando historial:", err);
@@ -50,6 +59,11 @@ export const useCashier = () => {
     loadCurrentShift();
     loadShiftHistory();
   }, [loadCurrentShift, loadShiftHistory]);
+
+  // Al elegir/limpiar la fecha, recarga la lista
+  useEffect(() => {
+    loadShiftHistory();
+  }, [historyDate, loadShiftHistory]);
 
   useFocusEffect(useCallback(() => {
     loadCurrentShift();
@@ -138,6 +152,8 @@ export const useCashier = () => {
     currentShift,
     movements,
     shiftHistory,
+    historyDate,
+    setHistoryDate,
     isLoading,
     loadCurrentShift,
     loadShiftHistory,

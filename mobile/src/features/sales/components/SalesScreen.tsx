@@ -28,8 +28,8 @@ export default function SalesScreen({
   const {
     sales,
     scopedSales,
-    scope,
-    setScope,
+    selectedDate,
+    setSelectedDate,
     isLoading,
     filteredSales,
     filter,
@@ -85,8 +85,8 @@ export default function SalesScreen({
             allSales={sales}
             filter={filter}
             setFilter={setFilter}
-            scope={scope}
-            setScope={setScope}
+            selectedDate={selectedDate}
+            setSelectedDate={setSelectedDate}
           />
         }
         renderItem={({ item }) => (
@@ -111,9 +111,7 @@ export default function SalesScreen({
             <Text className="text-neutral-500 text-base text-center">
               {filter === "debt"
                 ? "¡Genial! No tienes ventas fiadas pendientes"
-                : scope === "shift"
-                  ? "Sin ventas en este turno. Las anteriores están en Historial."
-                  : "Aún no hay ventas registradas"}
+                : "No hay ventas en los turnos de este día"}
             </Text>
           </View>
         }

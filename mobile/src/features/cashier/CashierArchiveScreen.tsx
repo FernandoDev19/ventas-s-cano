@@ -18,6 +18,7 @@ import OpenShiftModal from "./components/OpenShiftModal";
 import CashMovementModal from "./components/CashMovementModal";
 import { C } from "@/src/core/theme/palette";
 import { parseLocalDate } from "@/src/shared/helpers/date.helper";
+import DateField from "@/src/shared/components/ui/DateField";
 
 type CalculatedTotals = Awaited<
   ReturnType<
@@ -77,6 +78,8 @@ export default function CashierArchiveScreen() {
     currentShift,
     movements,
     shiftHistory,
+    historyDate,
+    setHistoryDate,
     isLoading,
     openShift,
     addMovement,
@@ -432,9 +435,40 @@ export default function CashierArchiveScreen() {
           >
             Turnos anteriores
           </Text>
+          <Text style={{ color: C.muted, fontSize: 13, marginBottom: 12 }}>
+            {historyDate
+              ? "Cierres de la fecha elegida"
+              : "Mostrando los últimos 30 cierres"}
+          </Text>
+          <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <DateField
+                label="Buscar por fecha"
+                value={historyDate}
+                onChange={setHistoryDate}
+              />
+            </View>
+            {historyDate && (
+              <Pressable
+                onPress={() => setHistoryDate(null)}
+                style={{
+                  height: 48,
+                  marginBottom: 16,
+                  paddingHorizontal: 14,
+                  borderRadius: 12,
+                  justifyContent: "center",
+                  backgroundColor: C.line,
+                }}
+              >
+                <Text style={{ color: C.text, fontWeight: "700" }}>Limpiar</Text>
+              </Pressable>
+            )}
+          </View>
           {closedShifts.length === 0 ? (
             <Text style={{ color: C.muted, fontSize: 14 }}>
-              Aún no hay turnos cerrados.
+              {historyDate
+                ? "No hay cierres en esa fecha."
+                : "Aún no hay turnos cerrados."}
             </Text>
           ) : (
             closedShifts.map((shift) => {

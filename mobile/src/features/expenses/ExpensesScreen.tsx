@@ -27,8 +27,8 @@ export default function ExpensesScreen() {
     categories,
     totalScope,
     byCategory,
-    scope,
-    setScope,
+    selectedDate,
+    setSelectedDate,
     selectedCategory,
     setSelectedCategory,
     isRefreshing,
@@ -84,8 +84,8 @@ export default function ExpensesScreen() {
                 expenses={scopedExpenses}
                 totalScope={totalScope}
                 byCategory={byCategory}
-                scope={scope}
-                setScope={setScope}
+                selectedDate={selectedDate}
+                setSelectedDate={setSelectedDate}
                 selectedCategory={selectedCategory}
                 setSelectedCategory={setSelectedCategory}
                 selectedKind={selectedKind}
@@ -116,7 +116,7 @@ export default function ExpensesScreen() {
                   Sin gastos
                 </Text>
                 <Text className="text-neutral-500 text-base text-center">
-                  No hay gastos registrados
+                  No hay gastos en los turnos de este día
                   {selectedCategory !== null ? " en esta categoría" : ""}
                 </Text>
               </View>
