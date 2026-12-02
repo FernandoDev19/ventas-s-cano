@@ -1,7 +1,8 @@
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { C } from "@/src/core/theme/palette";
 import { priceFormat } from "@/src/shared/helpers/price-format.helper";
 import { parseLocalDate } from "@/src/shared/helpers/date.helper";
+import DateField from "@/src/shared/components/ui/DateField";
 import type { CashierShiftType } from "../types/shift.type";
 import CashierRow from "./CashierRow";
 
@@ -15,6 +16,7 @@ type ClosedShiftSummary = {
   dCash?: number;
   dNequi?: number;
 };
+
 
 const parseShiftSummary = (summary?: string): ClosedShiftSummary | null => {
   if (!summary) return null;
@@ -31,9 +33,15 @@ const parseShiftSummary = (summary?: string): ClosedShiftSummary | null => {
 
 type Props = {
   shifts: CashierShiftType[];
+  historyDate: string | null;
+  onChangeDate: (date: string | null) => void;
 };
 
-export default function ShiftHistory({ shifts }: Props) {
+export default function ShiftHistory({
+  shifts,
+  historyDate,
+  onChangeDate,
+}: Props) {
   return (
     <View
       style={{
@@ -53,9 +61,42 @@ export default function ShiftHistory({ shifts }: Props) {
       >
         Turnos anteriores
       </Text>
+      <Text style={{ color: C.muted, fontSize: 13, marginBottom: 12 }}>
+        {historyDate
+          ? "Cierres de la fecha elegida"
+          : "Mostrando los últimos 30 cierres"}
+      </Text>
+
+      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <DateField
+            label="Buscar por fecha"
+            value={historyDate}
+            onChange={onChangeDate}
+          />
+        </View>
+        {historyDate && (
+          <Pressable
+            onPress={() => onChangeDate(null)}
+            style={{
+              height: 48,
+              marginBottom: 16,
+              paddingHorizontal: 14,
+              borderRadius: 12,
+              justifyContent: "center",
+              backgroundColor: C.line,
+            }}
+          >
+            <Text style={{ color: C.text, fontWeight: "700" }}>Limpiar</Text>
+          </Pressable>
+        )}
+      </View>
+
       {shifts.length === 0 ? (
         <Text style={{ color: C.muted, fontSize: 14 }}>
-          Aún no hay turnos cerrados.
+          {historyDate
+            ? "No hay cierres en esa fecha."
+            : "Aún no hay turnos cerrados."}
         </Text>
       ) : (
         shifts.map((shift) => {

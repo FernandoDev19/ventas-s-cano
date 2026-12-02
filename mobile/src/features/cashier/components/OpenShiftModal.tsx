@@ -37,9 +37,13 @@ export default function OpenShiftModal({ visible, onClose, onOpen }: Props) {
   const [isLoading, setIsLoading] = useState(false);
 
   const handleOpen = async () => {
-    const parsed = parseFloat(balance.replace(/,/g, ""));
-    if (!parsed || parsed < 0) {
-      Alert.alert("Monto inválido", "Ingresa un monto válido");
+    const rawBalance = balance.replace(/,/g, "").trim();
+    const parsed = Number(rawBalance);
+    if (!rawBalance || !Number.isFinite(parsed) || parsed < 0) {
+      Alert.alert(
+        "Monto inválido",
+        "Ingresa un monto válido igual o mayor a $0.",
+      );
       return;
     }
 

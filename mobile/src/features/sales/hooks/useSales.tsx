@@ -1,21 +1,22 @@
 import { Alert } from "react-native";
 import { SalesService } from "../services/sales.service";
 import { CashierService } from "../../cashier/services/cashier.service";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFocusEffect } from "expo-router";
 import { SaleType } from "../types/sale.type";
 import { FilterId } from "../components/SalesSummaryBar";
 import { useOnDataChanged } from "@/src/shared/hooks/useRealtimeSync";
-
-export type SalesScope = "shift" | "history";
+import { toLocalDateStr } from "@/src/shared/helpers/date.helper";
 
 export const useSales = () => {
-  const [sales, setSales] = useState<SaleType[]>([]);
+  const [daySales, setDaySales] = useState<SaleType[]>([]); // ventas de los turnos del día elegido
+  const [debtSales, setDebtSales] = useState<SaleType[]>([]); // fiados pendientes de cualquier día
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [filter, setFilter] = useState<FilterId>("all");
-  const [scope, setScope] = useState<SalesScope>("shift");
-  const [cutoff, setCutoff] = useState<string | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string>(toLocalDateStr());
+  const dateRef = useRef(selectedDate);
+  dateRef.current = selectedDate;
   const [payingId, setPayingId] = useState<string | null>(null);
   const [selectedSaleId, setSelectedSaleId] = useState<string | null>(null);
 
@@ -29,12 +30,13 @@ export const useSales = () => {
   const loadSales = useCallback(async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const [data, cut] = await Promise.all([
-        SalesService.getSales(),
-        CashierService.getSalesCutoff(),
+      const { ranges } = await CashierService.getDayScope(dateRef.current);
+      const [data, debts] = await Promise.all([
+        SalesService.getSales({ ranges }),
+        SalesService.getSales({ onlyDebt: true }),
       ]);
-      setSales(data);
-      setCutoff(cut);
+      setDaySales(data);
+      setDebtSales(debts);
     } catch (err) {
       console.error("Error loading sales:", err);
     } finally {
@@ -47,6 +49,16 @@ export const useSales = () => {
     loadSales();
   }, [loadSales]);
 
+  // Al cambiar de día recarga en silencio (sin tapar la fila de días con el spinner)
+  const firstRun = useRef(true);
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    loadSales(true);
+  }, [selectedDate, loadSales]);
+
   useFocusEffect(
     useCallback(() => {
       loadSales();
@@ -58,21 +70,12 @@ export const useSales = () => {
     loadSales(true);
   }, [loadSales]);
 
-  // Ventas visibles según el alcance (turno actual o historial completo)
-  const scopedSales = useMemo(() => {
-    if (scope === "history" || !cutoff) return sales;
-    const c = new Date(cutoff).getTime();
-    return sales.filter(
-      (s) => s.created_at && new Date(s.created_at).getTime() >= c,
-    );
-  }, [sales, scope, cutoff]);
-
   const filteredSales = useMemo(() => {
     // Los fiados pendientes se ven siempre, de cualquier día
-    if (filter === "debt") return sales.filter((s) => s.is_debt);
-    if (filter === "paid") return scopedSales.filter((s) => !s.is_debt);
-    return scopedSales;
-  }, [sales, scopedSales, filter]);
+    if (filter === "debt") return debtSales;
+    if (filter === "paid") return daySales.filter((s) => !s.is_debt);
+    return daySales;
+  }, [daySales, debtSales, filter]);
 
   const handleMarkAsPaid = useCallback(async (saleId: string) => {
     try {
@@ -93,13 +96,14 @@ export const useSales = () => {
       setPayingId(saleId);
       try {
         await SalesService.markSaleAsPaid(saleId, method);
-        setSales((prev) =>
+        setDaySales((prev) =>
           prev.map((s) =>
             s.id === saleId
               ? { ...s, is_debt: false, debt_amount: 0, payment_method: method }
               : s,
           ),
         );
+        setDebtSales((prev) => prev.filter((s) => s.id !== saleId));
       } catch (err) {
         const message = (err as Error).message;
         Alert.alert(
@@ -125,10 +129,10 @@ export const useSales = () => {
   }, []);
 
   return {
-    sales, // TODAS (para calcular fiados pendientes)
-    scopedSales, // las del turno o historial
-    scope,
-    setScope,
+    sales: debtSales, // fiados pendientes de cualquier día (para "Por cobrar")
+    scopedSales: daySales, // ventas de los turnos del día elegido
+    selectedDate,
+    setSelectedDate,
     isLoading,
     isRefreshing,
     filter,

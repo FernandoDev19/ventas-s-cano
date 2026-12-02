@@ -501,12 +501,17 @@ export const useCartModal = (onSaleCreated: () => void) => {
         ],
         { cancelable: false },
       );
-    } catch (error: any) {
+    } catch (error) {
       setIsSubmitting(false);
       console.error(error);
+      const message =
+        error instanceof Error ? error.message : String(error);
+      const cashierClosed = message === "Abre caja primero";
       Alert.alert(
-        "Error",
-        `El pedido no ha podido ser creado, detalles: \n${error?.message}`,
+        cashierClosed ? "Caja cerrada" : "Error",
+        cashierClosed
+          ? "Abre caja antes de registrar una venta."
+          : `El pedido no ha podido ser creado, detalles: \n${message}`,
       );
     }
   };

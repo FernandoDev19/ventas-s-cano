@@ -229,10 +229,14 @@ export const useChangeOrderStatus = ({
       });
       await sendInvoiceViaWhatsApp(orden.customer_phone, message);
     } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+      const cashierClosed = message === "Abre caja primero";
       Alert.alert(
-        "Error crítico",
-        "No se pudo aceptar el pedido: " +
-          (error instanceof Error ? error.message : String(error)),
+        cashierClosed ? "Caja cerrada" : "Error crítico",
+        cashierClosed
+          ? "Abre caja antes de aceptar el pedido."
+          : "No se pudo aceptar el pedido: " + message,
       );
     } finally {
       setLoading(false);

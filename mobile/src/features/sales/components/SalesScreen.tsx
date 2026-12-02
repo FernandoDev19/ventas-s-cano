@@ -43,8 +43,8 @@ export default function SalesScreen({
   const {
     sales,
     scopedSales,
-    scope,
-    setScope,
+    selectedDate,
+    setSelectedDate,
     isLoading,
     filteredSales,
     filter,
@@ -122,45 +122,6 @@ export default function SalesScreen({
     );
   }
 
-  const salesHeader = (
-    <SalesHeader
-      sales={scopedSales}
-      allSales={sales}
-      filter={filter}
-      setFilter={setFilter}
-      scope={scope}
-      setScope={setScope}
-    />
-  );
-  const emptyState = (
-    <View className="items-center justify-center py-20 px-8">
-      <View
-        className="w-20 h-20 rounded-full items-center justify-center mb-4"
-        style={{ backgroundColor: C.card }}
-      >
-        <Ionicons name="receipt-outline" size={36} color="#444" />
-      </View>
-      <Text className="text-neutral-900 dark:text-white font-bold text-xl text-center mb-1">
-        Sin ventas
-      </Text>
-      <Text className="text-neutral-500 text-base text-center">
-        {filter === "debt"
-          ? "¡Genial! No tienes ventas fiadas pendientes"
-          : scope === "shift"
-            ? "Sin ventas en este turno. Las anteriores están en Historial."
-            : "Aún no hay ventas registradas"}
-      </Text>
-    </View>
-  );
-  const renderSale = ({ item }: { item: SaleType }) => (
-    <SaleCard
-      sale={item}
-      onMarkAsPaid={handleMarkAsPaid}
-      payingId={payingId}
-      onPress={() => setSelectedSaleId(item.id ?? null)}
-    />
-  );
-
   return (
     <View className="flex-1" style={{ backgroundColor: C.bg }}>
       <HeaderTabs
@@ -173,95 +134,55 @@ export default function SalesScreen({
         onChangeTab={onChangeTab}
       />
 
-      {scope === "history" ? (
-        <SectionList<SaleType, SalesDaySection>
-          sections={historySections}
-          keyExtractor={(item) => String(item.id)}
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefreshing}
-              onRefresh={onRefresh}
-              tintColor="#ff5722"
-            />
-          }
-          ListHeaderComponent={salesHeader}
-          renderSectionHeader={({ section }) => (
-            <Pressable
-              onPress={() =>
-                setExpandedDays((current) => ({
-                  ...current,
-                  [section.key]:
-                    !(current[section.key] ?? section.expanded),
-                }))
-              }
-              accessibilityRole="button"
-              accessibilityLabel={`${section.expanded ? "Contraer" : "Expandir"} ventas del ${section.title}`}
-              style={{
-                marginHorizontal: 16,
-                marginBottom: 10,
-                padding: 14,
-                backgroundColor: C.card,
-                borderRadius: 14,
-                borderWidth: 1,
-                borderColor: C.line,
-              }}
+      <FlatList
+        data={filteredSales}
+        keyExtractor={(item) => String(item.id)}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={onRefresh}
+            tintColor="#ff5722"
+          />
+        }
+        ListHeaderComponent={
+          <SalesHeader
+            sales={scopedSales}
+            allSales={sales}
+            filter={filter}
+            setFilter={setFilter}
+            selectedDate={selectedDate}
+            setSelectedDate={setSelectedDate}
+          />
+        }
+        renderItem={({ item }) => (
+          <SaleCard
+            sale={item}
+            onMarkAsPaid={handleMarkAsPaid}
+            payingId={payingId}
+            onPress={() => setSelectedSaleId(item.id ?? null)}
+          />
+        )}
+        ListEmptyComponent={
+          <View className="items-center justify-center py-20 px-8">
+            <View
+              className="w-20 h-20 rounded-full items-center justify-center mb-4"
+              style={{ backgroundColor: C.card }}
             >
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                <View style={{ flex: 1, paddingRight: 12 }}>
-                  <Text
-                    style={{
-                      color: C.text,
-                      fontSize: 16,
-                      fontWeight: "800",
-                      textTransform: "capitalize",
-                    }}
-                  >
-                    {section.title}
-                  </Text>
-                  <Text style={{ color: C.muted, fontSize: 13, marginTop: 3 }}>
-                    {section.count} venta{section.count !== 1 ? "s" : ""} ·{" "}
-                    {priceFormat(section.total)}
-                  </Text>
-                </View>
-                <Ionicons
-                  name={section.expanded ? "chevron-up" : "chevron-down"}
-                  size={20}
-                  color={C.muted}
-                />
-              </View>
-            </Pressable>
-          )}
-          renderItem={renderSale}
-          ListEmptyComponent={filteredSales.length === 0 ? emptyState : null}
-          contentContainerStyle={{ paddingBottom: 100 }}
-          showsVerticalScrollIndicator={false}
-          stickySectionHeadersEnabled={false}
-          initialNumToRender={8}
-        />
-      ) : (
-        <FlatList
-          data={filteredSales}
-          keyExtractor={(item) => String(item.id)}
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefreshing}
-              onRefresh={onRefresh}
-              tintColor="#ff5722"
-            />
-          }
-          ListHeaderComponent={salesHeader}
-          renderItem={renderSale}
-          ListEmptyComponent={emptyState}
-          contentContainerStyle={{ paddingBottom: 100 }}
-          showsVerticalScrollIndicator={false}
-        />
-      )}
+              <Ionicons name="receipt-outline" size={36} color="#444" />
+            </View>
+            <Text className="text-neutral-900 dark:text-white font-bold text-xl text-center mb-1">
+              Sin ventas
+            </Text>
+            <Text className="text-neutral-500 text-base text-center">
+              {filter === "debt"
+                ? "¡Genial! No tienes ventas fiadas pendientes"
+                : "No hay ventas en los turnos de este día"}
+            </Text>
+          </View>
+        }
+        contentContainerStyle={{ paddingBottom: 100 }}
+        showsVerticalScrollIndicator={false}
+      />
 
       <SaleDetailModal
         visible={selectedSaleId !== null}

@@ -5,17 +5,18 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { priceFormat } from "@/src/shared/helpers/price-format.helper";
 import { CategoryType } from "../../categories/types/category.type";
 import { ExpenseKind, ExpenseType } from "../types/expense.type";
-import { ExpenseScope } from "../hooks/useExpenses";
 import { C } from "@/src/core/theme/palette";
 import ExportButton from "@/src/shared/components/ui/ExportButton";
+import DayStrip from "@/src/shared/components/ui/DayStrip";
+import { isToday, parseLocalDate } from "@/src/shared/helpers/date.helper";
 
 type Props = {
   categories: CategoryType[];
   expenses: ExpenseType[];
   totalScope: number;
   byCategory: { category: string; total: number }[];
-  scope: ExpenseScope;
-  setScope: (scope: ExpenseScope) => void;
+  selectedDate: string;
+  setSelectedDate: (date: string) => void;
   selectedCategory: string | null;
   setSelectedCategory: (id: string | null) => void;
   selectedKind: "all" | ExpenseKind;
@@ -23,24 +24,26 @@ type Props = {
   onExport: () => Promise<void>;
 };
 
-const SCOPES: { id: ExpenseScope; label: string }[] = [
-  { id: "shift", label: "Turno actual" },
-  { id: "history", label: "Historial" },
-];
-
 export default function ExpensesHeader({
   categories,
   expenses,
   totalScope,
   byCategory,
-  scope,
-  setScope,
+  selectedDate,
+  setSelectedDate,
   selectedCategory,
   setSelectedCategory,
   selectedKind,
   setSelectedKind,
   onExport
 }: Props) {
+  const today = isToday(selectedDate);
+  const dayLabel = today
+    ? "hoy"
+    : parseLocalDate(selectedDate).toLocaleDateString("es-CO", {
+        day: "2-digit",
+        month: "short",
+      });
   return (
     <View className="pt-4">
       {/* Header */}
@@ -53,39 +56,14 @@ export default function ExpensesHeader({
                       </Text>
                       <Text style={{ color: C.muted, fontSize: 16 }}>
                         {expenses.length} registro{expenses.length !== 1 ? "s" : ""}{" "}
-                        {scope === "shift" ? "en este turno" : "en el historial"}
+                        del turno{today ? "" : "/turnos"} de {dayLabel}
                       </Text>
                     </View>
                     <ExportButton onExport={onExport} />
                   </View>
 
-      <View className="flex-row gap-2 px-4 mb-4">
-        {SCOPES.map((item) => {
-          const active = scope === item.id;
-          return (
-            <Pressable
-              key={item.id}
-              onPress={() => setScope(item.id)}
-              className="px-4 py-2 rounded-full"
-              style={{
-                backgroundColor: active ? "#ff5722" : C.card,
-                borderWidth: 1,
-                borderColor: active ? "#ff5722" : C.line2,
-              }}
-            >
-              <Text
-                style={{
-                  color: active ? "#fff" : C.soft,
-                  fontWeight: "600",
-                  fontSize: 15,
-                }}
-              >
-                {item.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      {/* Días del mes */}
+      <DayStrip value={selectedDate} onChange={setSelectedDate} />
 
       {/* Total card */}
       <View

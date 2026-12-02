@@ -14,6 +14,8 @@ export default function CashierArchiveScreen() {
     currentShift,
     movements,
     closedShifts,
+    historyDate,
+    setHistoryDate,
     isLoading,
     openShift,
     addMovement,
@@ -60,7 +62,11 @@ export default function CashierArchiveScreen() {
           <OpenShiftPrompt onPress={() => setShowOpenModal(true)} />
         )}
 
-        <ShiftHistory shifts={closedShifts} />
+        <ShiftHistory
+  shifts={closedShifts}
+  historyDate={historyDate}
+  onChangeDate={setHistoryDate}
+/>
       </View>
 
       <OpenShiftModal

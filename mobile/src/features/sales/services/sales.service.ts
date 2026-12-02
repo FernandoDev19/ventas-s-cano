@@ -54,12 +54,19 @@ const stockRecipes = async (
   }
 };
 
+const requireOpenCashier = async () => {
+  const shift = await CashierService.getCurrentShift();
+  if (!shift) throw new Error("Abre caja primero");
+};
+
 export const SalesService = {
   createSale: async (
     sale: Omit<SaleType, "id" | "created_at">,
     products: { product_id: string; quantity: number; price: number }[],
     recipes?: { recipe_id: string; quantity: number; price: number }[], // ✅ NUEVO
   ): Promise<SaleType> => {
+    await requireOpenCashier();
+
     const createdAtStr = new Date().toISOString();
     const debtDateStr = sale.debt_date
       ? parseLocalDate(sale.debt_date).toISOString().split("T")[0]
@@ -152,6 +159,8 @@ export const SalesService = {
     tipoPago: "efectivo" | "transferencia" | "nequi" | "deuda" | "contraentrega",
   ): Promise<string> => {
     try {
+      await requireOpenCashier();
+
       const hoy = new Date().toISOString();
       const isCOD = tipoPago === "contraentrega";
       const isDebt = tipoPago === "deuda" || isCOD;
@@ -268,7 +277,32 @@ export const SalesService = {
     }
   },
 
-  getSales: async (): Promise<SaleType[]> => {
+  /**
+   * Sin opciones trae todo. `ranges` limita a esos rangos de tiempo (created_at)
+   * y `onlyDebt` deja solo los fiados pendientes.
+   */
+  getSales: async (options?: {
+    ranges?: { startISO: string; endISO: string }[];
+    onlyDebt?: boolean;
+  }): Promise<SaleType[]> => {
+    const where: string[] = [
+      "(s.status IS NULL OR s.status != 'cancelled')",
+      "s.deleted_at IS NULL",
+    ];
+    const params: string[] = [];
+
+    if (options?.onlyDebt) where.push("s.is_debt = 1");
+
+    if (options?.ranges) {
+      if (options.ranges.length === 0) return [];
+      where.push(
+        "(" +
+          options.ranges.map(() => "s.created_at BETWEEN ? AND ?").join(" OR ") +
+          ")",
+      );
+      for (const r of options.ranges) params.push(r.startISO, r.endISO);
+    }
+
     const sales = await DATABASE.db.getAllAsync(
       `SELECT s.*, c.name as client_name,
         (SELECT group_concat(sp.quantity || 'x ' || COALESCE(p.name,'Producto eliminado'), ', ')
@@ -281,8 +315,9 @@ export const SalesService = {
         + (SELECT COALESCE(SUM(quantity),0) FROM sale_recipes WHERE sale_id = s.id AND deleted_at IS NULL) as items_count
        FROM sales s
        LEFT JOIN clients c ON s.client_id = c.id
-      WHERE (s.status IS NULL OR s.status != 'cancelled') AND s.deleted_at IS NULL
+      WHERE ${where.join(" AND ")}
        ORDER BY s.created_at DESC`,
+      params,
     );
 
     return sales.map((sale: any) => ({

@@ -3,31 +3,35 @@ import { Pressable, Text, View } from "react-native";
 import SalesSummaryBar, { FilterId } from "./SalesSummaryBar";
 import { Ionicons } from "@expo/vector-icons";
 import { SaleType } from "../types/sale.type";
-import { SalesScope } from "../hooks/useSales";
 import { C } from "@/src/core/theme/palette";
+import DayStrip from "@/src/shared/components/ui/DayStrip";
+import { isToday, parseLocalDate } from "@/src/shared/helpers/date.helper";
 
 type Props = {
-  sales: SaleType[]; // las del alcance actual
-  allSales: SaleType[]; // todas (para fiados pendientes)
+  sales: SaleType[]; // las de los turnos del día elegido
+  allSales: SaleType[]; // fiados pendientes de cualquier día
   filter: FilterId;
   setFilter: (filter: FilterId) => void;
-  scope: SalesScope;
-  setScope: (scope: SalesScope) => void;
+  selectedDate: string;
+  setSelectedDate: (date: string) => void;
 };
-
-const SCOPES: { id: SalesScope; label: string }[] = [
-  { id: "shift", label: "Turno actual" },
-  { id: "history", label: "Historial" },
-];
 
 export default function SalesHeader({
   sales,
   allSales,
   filter,
   setFilter,
-  scope,
-  setScope,
+  selectedDate,
+  setSelectedDate,
 }: Props) {
+  const today = isToday(selectedDate);
+  const dayLabel = today
+    ? "hoy"
+    : parseLocalDate(selectedDate).toLocaleDateString("es-CO", {
+        day: "2-digit",
+        month: "short",
+      });
+
   return (
     <View className="pt-4">
       {/* Title */}
@@ -38,47 +42,21 @@ export default function SalesHeader({
           </Text>
           <Text className="text-neutral-500 text-base">
             {sales.length} venta{sales.length !== 1 ? "s" : ""}{" "}
-            {scope === "shift" ? "en este turno" : "en el historial"}
+            · Todos los turnos {today ? "de hoy" : `del ${dayLabel}`}
           </Text>
         </View>
         <Ionicons name="analytics-outline" size={20} color="#ff5722" />
       </View>
 
-      {/* Selector Turno / Historial */}
-      <View className="flex-row gap-2 px-4 mb-4">
-        {SCOPES.map((s) => {
-          const active = scope === s.id;
-          return (
-            <Pressable
-              key={s.id}
-              onPress={() => setScope(s.id)}
-              className="px-4 py-2 rounded-full"
-              style={{
-                backgroundColor: active ? "#ff5722" : C.card,
-                borderWidth: 1,
-                borderColor: active ? "#ff5722" : C.line2,
-              }}
-            >
-              <Text
-                style={{
-                  color: active ? "#fff" : C.soft,
-                  fontWeight: "600",
-                  fontSize: 15,
-                }}
-              >
-                {s.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      {/* Días del mes */}
+      <DayStrip value={selectedDate} onChange={setSelectedDate} />
 
       <SalesSummaryBar
         filter={filter}
         setFilter={setFilter}
         sales={sales}
         allSales={allSales}
-        totalLabel={scope === "shift" ? "Total turno" : "Total historial"}
+        totalLabel="Total del día"
       />
 
       {/* Section label */}
