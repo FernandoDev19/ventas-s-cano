@@ -85,10 +85,12 @@ export default function CheckoutModal({ tableId, isOpenNow }: Props) {
         orderIdRef.current,
       );
       if (!result.success) throw result.error;
-      const orderTotal = orderItems.reduce(
-        (total, item) => total + item.price * item.quantity,
-        0,
-      );
+      const orderTotal =
+        result.totalPrice ??
+        orderItems.reduce(
+          (total, item) => total + item.price * item.quantity,
+          0,
+        );
       saveProfile({
         nombre: nombre.trim(),
         celular: celular.trim(),
@@ -102,6 +104,7 @@ export default function CheckoutModal({ tableId, isOpenNow }: Props) {
       });
       useCartStore.getState().setLastOrder({
         id: result.orderId!,
+        number: result.orderNumber ?? 0,
         total: orderTotal,
         paymentMethod,
       });

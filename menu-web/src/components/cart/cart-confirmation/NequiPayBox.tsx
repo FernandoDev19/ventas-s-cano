@@ -10,7 +10,7 @@ export default function NequiPayBox() {
 
   const copy = async () => { await navigator.clipboard.writeText(NEQUI); setCopied(true); };
   const wa = `https://api.whatsapp.com/send/?phone=573016809936&text=${encodeURIComponent(
-    `Hola! Pago del pedido #${order.id.slice(0, 6).toUpperCase()} por $${order.total.toLocaleString("es-CO")}. Te envío el comprobante.`)}`;
+    `Hola! Pago del pedido #${order.number || order.id.slice(0, 6).toUpperCase()} por $${order.total.toLocaleString("es-CO")}. Te envío el comprobante.`)}`;
 
   return (
     <div className="mb-4 p-3 rounded-xl border border-gold/30 bg-[#1e1e1e] text-sm">

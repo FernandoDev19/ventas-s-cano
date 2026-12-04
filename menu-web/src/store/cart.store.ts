@@ -29,7 +29,7 @@ type CartStore = {
   isCartOpen: boolean;
   isConfirmationOpen: boolean;
   isCheckoutOpen: boolean;
-  lastOrder: { id: string; total: number; paymentMethod: string } | null;
+  lastOrder: { id: string; number: number; total: number; paymentMethod: string } | null;
 
   openCart: () => void;
   closeCart: () => void;

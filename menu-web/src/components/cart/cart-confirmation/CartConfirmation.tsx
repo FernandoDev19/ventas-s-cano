@@ -32,6 +32,11 @@ export default function CartConfirmation({ onNewOrder }: Props) {
           <h2 className="font-playfair text-2xl md:text-3xl font-bold text-gold mt-2">
             ¡Pedido Confirmado!
           </h2>
+          {lastOrder?.number ? (
+            <p className="mt-2 text-lg font-bold text-white">
+              Pedido #{lastOrder.number}
+            </p>
+          ) : null}
           <p className="text-sm text-muted mt-1 mb-6">
             Pronto nos estaremos comunicando contigo para confirmar y proceder con tu pedido.
           </p>

@@ -1,52 +1,22 @@
-import { supabase } from "../lib/supabase";
-
-const ALLOW_NO_STOCK_KEY = "allow_no_stock";
+import { apiFetch } from "./api";
 
 export const AppSettingsService = {
   getAllowNoStock: async (): Promise<boolean> => {
-    const { data, error } = await supabase
-      .from("app_settings")
-      .select("value")
-      .eq("key", ALLOW_NO_STOCK_KEY)
-      .maybeSingle();
-
-    if (error) throw error;
-    if (!data || typeof data.value !== "boolean") {
-      throw new Error("No existe la configuración global de stock.");
-    }
-
-    return data.value;
+    const data = await apiFetch<{ allowNoStock: boolean }>(
+      "/menu/settings/allow-no-stock",
+    );
+    return data.allowNoStock;
   },
 
   subscribeAllowNoStock: (onChange: (value: boolean) => void) => {
-    const channel = supabase
-      .channel("menu-web-stock-setting")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "app_settings",
-          filter: `key=eq.${ALLOW_NO_STOCK_KEY}`,
-        },
-        (payload) => {
-          const setting = payload.new as { value?: unknown };
-          if (typeof setting.value === "boolean") onChange(setting.value);
-        },
-      )
-      .subscribe((status) => {
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          console.error(
-            "No se pudo suscribir al ajuste global de stock:",
-            status,
-          );
-        }
-      });
+    const interval = window.setInterval(async () => {
+      try {
+        onChange(await AppSettingsService.getAllowNoStock());
+      } catch (error) {
+        console.error("Error actualizando el ajuste global de stock:", error);
+      }
+    }, 30_000);
 
-    return () => {
-      void supabase.removeChannel(channel).catch((error) => {
-        console.error("No se pudo cerrar el canal de ajustes:", error);
-      });
-    };
+    return () => window.clearInterval(interval);
   },
 };

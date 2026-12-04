@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { supabase } from "../lib/supabase";
+import { apiFetch } from "../services/api";
 
 type OrderStatusRow = {
+  orderNumber: number;
   status: string;
-  cashier_status: string | null;
-  delivery_type: string;
-  total_price: number | string;
-  created_at: string;
+  cashierStatus: string | null;
+  deliveryType: string;
+  totalPrice: number;
+  createdAt: string;
 };
 
 const STEPS = [
@@ -35,23 +36,23 @@ export default function OrderTracking() {
       }
 
       try {
-        const { data, error } = await supabase.rpc("get_order_status", {
-          p_id: orderId,
-        });
+        const foundOrder = await apiFetch<OrderStatusRow>(
+          `/menu/orders/${orderId}/status`,
+        );
         if (!active) return;
-        if (error) throw error;
-
-        const foundOrder = data?.[0] as OrderStatusRow | undefined;
-        if (!foundOrder) {
-          setLookupState("not-found");
-          return;
-        }
 
         setOrder(foundOrder);
         setLookupState("ready");
       } catch (error) {
+        if (!active) return;
+
+        if ((error as Error & { status?: number }).status === 404) {
+          setLookupState("not-found");
+          return;
+        }
+
         console.error("Error consultando el estado del pedido:", error);
-        if (active) setLookupState("error");
+        setLookupState("error");
       }
     };
 
@@ -90,10 +91,10 @@ export default function OrderTracking() {
   return (
     <main className="max-w-md mx-auto p-6 text-white">
       <h1 className="font-playfair text-2xl text-gold mb-1">
-        Tu pedido #{orderId?.slice(0, 6).toUpperCase()}
+        Tu pedido #{order.orderNumber}
       </h1>
       <p className="text-muted text-sm mb-6">
-        ${Number(order.total_price).toLocaleString("es-CO")}
+        ${Number(order.totalPrice).toLocaleString("es-CO")}
       </p>
       {lookupState === "error" && (
         <p className="mb-4 text-amber-300" role="status">

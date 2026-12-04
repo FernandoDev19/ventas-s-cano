@@ -6,7 +6,7 @@ import Header from "./components/Header";
 import CheckoutModal from "./components/checkout-modal/CheckoutModal";
 import RecentOrders from "./components/RecentOrders";
 import { useMenu } from "./hooks/useMenu";
-import { supabase } from "./lib/supabase";
+import { apiFetch } from "./services/api";
 
 type TableRequestStatus = "por_cobrar" | "esperando_cuenta";
 type TableRequestToast = { id: number; message: string; kind: "success" | "error" };
@@ -57,11 +57,13 @@ export default function App() {
 
     setRequestingTableStatus(status);
     try {
-      const { error } = await supabase.rpc("request_table_service", {
-        p_number: tableNumber,
-        p_status: status,
-      });
-      if (error) throw error;
+      await apiFetch<{ success: boolean }>(
+        `/menu/tables/${tableNumber}/service-request`,
+        {
+          method: "POST",
+          body: JSON.stringify({ status }),
+        },
+      );
 
       setTableRequestToast({
         id: Date.now(),
