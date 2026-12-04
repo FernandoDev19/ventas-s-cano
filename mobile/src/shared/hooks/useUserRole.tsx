@@ -2,24 +2,36 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/src/core/config/supabase";
 import { ProfileService, UserRole } from "@/src/features/sales/services/profile.service";
 
-// BYPASS_AUTH: Cambiar a false cuando desees reactivar el flujo de autenticación normal
-export const BYPASS_AUTH = true;
+export const BYPASS_AUTH = false;
 
 export function useUserRole() {
-  const [role, setRole] = useState<UserRole | null>(BYPASS_AUTH ? "admin" : null);
-  const [loading, setLoading] = useState(BYPASS_AUTH ? false : true);
+  const [role, setRole] = useState<UserRole | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
   useEffect(() => {
-    if (BYPASS_AUTH) {
-      setRole("admin");
-      setLoading(false);
-      return;
-    }
-
     let mounted = true;
 
     async function getRole() {
+      const {
+        data: { session },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+      if (!mounted) return;
+      if (sessionError) {
+        setRole(null);
+        setError(true);
+        setLoading(false);
+        console.error("Error verificando la sesión del usuario:", sessionError);
+        return;
+      }
+      if (!session) {
+        setRole(null);
+        setError(false);
+        setLoading(false);
+        return;
+      }
+
       const result = await ProfileService.getCurrentUserRole();
       if (!mounted) return;
       setRole(result.role);
@@ -30,15 +42,21 @@ export function useUserRole() {
     getRole();
 
     // Re-resolver el rol si cambia la sesión (login/logout)
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(() => {
       setLoading(true);
-      getRole();
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        void getRole();
+      }, 0);
     });
 
     return () => {
       mounted = false;
+      if (refreshTimer) clearTimeout(refreshTimer);
       subscription.unsubscribe();
     };
   }, []);

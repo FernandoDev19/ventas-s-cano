@@ -59,12 +59,13 @@ export function getOrderPaymentPreference(
 export function buildOrderAcceptedMessage(params: {
   customerName: string;
   orderId: string;
+  orderNumber?: number;
   total: number;
   nequiPaymentInfo?: string;
 }): string {
-  const { customerName, orderId, total, nequiPaymentInfo } = params;
+  const { customerName, orderId, orderNumber, total, nequiPaymentInfo } = params;
   const lines = [
-    `¡Hola ${customerName}! Tu pedido #${orderId.slice(0, 6).toUpperCase()} fue aceptado por Sabor Express.`,
+    `¡Hola ${customerName}! Tu pedido #${orderNumber ?? orderId.slice(0, 6).toUpperCase()} fue aceptado por Sabor Express.`,
     `Total: $${total.toLocaleString("es-CO")}`,
   ];
 

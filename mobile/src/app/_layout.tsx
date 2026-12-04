@@ -12,7 +12,7 @@ import { OrderProvider } from "../core/context/OrderContext";
 import { ActivityIndicator, View } from "react-native";
 import { AppBootstrap } from "../core/AppBootstrap";
 import VirtualPrinterModal from "@/src/shared/components/printer/VirtualPrinterModal";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "../core/config/supabase";
 import { useUserRole, BYPASS_AUTH } from "@/src/shared/hooks/useUserRole";
 import { AppThemeProvider, useTheme } from "../core/theme/ThemeContext";
@@ -48,7 +48,8 @@ function AuthProtector({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [session, setSession] = useState<any>(null);
   const [authReady, setAuthReady] = useState(false);
-  const { role, loading: roleLoading } = useUserRole();
+  const profileSignOutInProgress = useRef(false);
+  const { role, loading: roleLoading, error: roleError } = useUserRole();
 
   useEffect(() => {
     if (BYPASS_AUTH) {
@@ -61,11 +62,19 @@ function AuthProtector({ children }: { children: React.ReactNode }) {
     }
 
     const loadSession = async () => {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      setSession(session);
-      setAuthReady(true);
+      try {
+        const {
+          data: { session },
+          error,
+        } = await supabase.auth.getSession();
+        if (error) throw error;
+        setSession(session);
+      } catch (error) {
+        console.error("Error recuperando la sesión de Supabase:", error);
+        setSession(null);
+      } finally {
+        setAuthReady(true);
+      }
     };
 
     loadSession();
@@ -89,15 +98,26 @@ function AuthProtector({ children }: { children: React.ReactNode }) {
     const inAuthGroup = firstSegment === "(auth)" || firstSegment === "login";
 
     if (!session) {
+      profileSignOutInProgress.current = false;
       if (!inAuthGroup) {
         router.replace("/(auth)/login");
       }
       return;
     }
 
+    if (roleError) {
+      if (!profileSignOutInProgress.current) {
+        profileSignOutInProgress.current = true;
+        void supabase.auth.signOut().catch((error) => {
+          console.error("No se pudo cerrar una sesión sin perfil válido:", error);
+        });
+      }
+      router.replace("/(auth)/login");
+      return;
+    }
+    if (!role) return;
+
     if (inAuthGroup) {
-      // role siempre tendrá un valor ("admin"/"cashier"/"kitchen") gracias
-      // al fallback consistente de ProfileService; "cashier" es el default seguro
       switch (role) {
         case "admin":
           router.replace("/(tabs)");
@@ -111,9 +131,9 @@ function AuthProtector({ children }: { children: React.ReactNode }) {
           break;
       }
     }
-  }, [session, authReady, roleLoading, segments, router, role]);
+  }, [session, authReady, roleLoading, roleError, segments, router, role]);
 
-  if (!BYPASS_AUTH && (!authReady || (session && roleLoading))) {
+  if (!BYPASS_AUTH && (!authReady || (session && (roleLoading || !role)))) {
     return (
       <View
         style={{

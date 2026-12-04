@@ -20,6 +20,7 @@ export const OrdersService = {
       .select(
         `
         id,
+        order_number,
         customer_name,
         customer_phone,
         delivery_type,

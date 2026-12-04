@@ -16,6 +16,8 @@ import { ProductsService } from "../../inventory/services/products.service";
 import { PrinterService } from "@/src/shared/services/printer.service";
 import { OrdersService } from "../../orders/services/orders.service";
 import { SyncService } from "@/src/shared/services/sync.service";
+import { reconcileSaleAfterCreate } from "../services/menu-sale.service";
+import type { ReconcileWarning } from "../services/menu-api.service";
 import { TablesService, TableType } from "../../tables/services/tables.service";
 import {
   buildInvoiceMessage,
@@ -23,6 +25,16 @@ import {
 } from "@/src/shared/helpers/whatsapp.helper";
 import { DeliveriesService } from "../../deliveries/services/deliveries.service";
 import { CollectMode } from "../../deliveries/types/delivery.type";
+
+function formatReconciliationWarnings(warnings: ReconcileWarning[]): string {
+  const visible = warnings.slice(0, 5);
+  const remaining = warnings.length - visible.length;
+
+  return (
+    visible.map((warning) => `• ${warning.message}`).join("\n") +
+    (remaining > 0 ? `\nY ${remaining} más.` : "")
+  );
+}
 
 export const useCartModal = (onSaleCreated: () => void) => {
   const {
@@ -326,6 +338,38 @@ export const useCartModal = (onSaleCreated: () => void) => {
         }
 
         onSaleCreated();
+
+        void reconcileSaleAfterCreate({
+          saleId: createdSale.id!,
+          total: sale.total,
+          items: order.map((item) => ({
+            type: item.type,
+            id: item.type === "product" ? item.product.id : item.recipe.id!,
+            quantity: item.quantity,
+            price: unitPriceOf(item),
+          })),
+          clientId: sale.client_id,
+          paymentMethod: sale.payment_method,
+        })
+          .then((result) => {
+            if (result.status === "queued") {
+              Alert.alert(
+                "Venta guardada",
+                "La venta se registró. Revisaremos precios y stock al sincronizar.",
+              );
+              return;
+            }
+
+            if (result.response.warnings.length > 0) {
+              Alert.alert(
+                "Revisión de venta",
+                formatReconciliationWarnings(result.response.warnings),
+              );
+            }
+          })
+          .catch((error) => {
+            console.error("Error reconciliando la venta:", error);
+          });
 
         // Verificar stock bajo (en paralelo para no bloquear)
         const lowStockAlerts: string[] = [];

@@ -71,8 +71,13 @@ export default function LoginScreen() {
           .eq("id", authData.user.id)
           .single();
 
-        if (profileError) {
+        if (
+          profileError ||
+          !profile ||
+          !["admin", "cashier", "kitchen"].includes(profile.role)
+        ) {
           console.error("Error obteniendo perfil:", profileError);
+          await supabase.auth.signOut();
           throw new Error("No se pudo obtener tu perfil");
         }
 

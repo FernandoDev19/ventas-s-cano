@@ -133,6 +133,7 @@ export const useOrders = (role?: "admin" | "kitchen" | "cashier") => {
         ? buildOrderAcceptedMessage({
             customerName: nombre,
             orderId: orden.id,
+            orderNumber: orden.order_number,
             total: orden.total_price,
             nequiPaymentInfo:
               paymentPreference === "nequi"

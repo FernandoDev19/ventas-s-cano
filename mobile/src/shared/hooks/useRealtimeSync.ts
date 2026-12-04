@@ -1,16 +1,17 @@
 import { useEffect, useRef } from "react";
 import { AppState, DeviceEventEmitter } from "react-native";
 import { supabase } from "@/src/core/config/supabase";
-import { SyncService } from "../services/sync.service";
+import {
+  SyncService,
+  SYNC_TABLES_BY_ROLE,
+} from "../services/sync.service";
+import type { UserRole } from "@/src/features/sales/services/profile.service";
 
 export const DATA_CHANGED = "DATA_CHANGED";
-const TABLES = ["sales","deliveries","sale_products","sale_recipes","products","recipes",
-  "recipe_ingredients","clients","categories","expenses","expense_items",
-  "cashier_shifts","cash_movements"];
 
-export function useRealtimeSync(enabled: boolean) {
+export function useRealtimeSync(role: UserRole | null) {
   useEffect(() => {
-    if (!enabled) return;
+    if (!role) return;
     const changed = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | null = null;
     const flush = () => {
@@ -19,7 +20,7 @@ export function useRealtimeSync(enabled: boolean) {
     };
 
     const channel = supabase.channel("data-sync");
-    TABLES.forEach((table) =>
+    SYNC_TABLES_BY_ROLE[role].forEach((table) =>
       channel.on("postgres_changes", { event: "*", schema: "public", table }, (payload) => {
         SyncService.applyRealtime(table, payload);
         changed.add(table);
@@ -29,11 +30,11 @@ export function useRealtimeSync(enabled: boolean) {
     // al (re)conectar: ponerse al día con lo que se perdió
     channel.subscribe((status) => {
       if (status === "SUBSCRIBED")
-        SyncService.run().then(() => DeviceEventEmitter.emit(DATA_CHANGED, ["*"]));
+        SyncService.run(true).then(() => DeviceEventEmitter.emit(DATA_CHANGED, ["*"]));
     });
     const app = AppState.addEventListener("change", (s) => {
       if (s === "active")
-        SyncService.run().then(() => DeviceEventEmitter.emit(DATA_CHANGED, ["*"]));
+        SyncService.run(true).then(() => DeviceEventEmitter.emit(DATA_CHANGED, ["*"]));
     });
 
     return () => {
@@ -41,7 +42,7 @@ export function useRealtimeSync(enabled: boolean) {
       if (timer) clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, [enabled]);
+  }, [role]);
 }
 
 export function useOnDataChanged(tables: string[], cb: () => void) {

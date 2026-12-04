@@ -1,11 +1,10 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { Alert } from "react-native";
-import { ProductsService } from "../../inventory/services/products.service";
 import { ProductType } from "../../inventory/types/product.type";
-import { RecipesService } from "../../recipes/services/recipes.service";
 import { RecipeType } from "../../recipes/types/recipe.type";
 import { useOnDataChanged } from "@/src/shared/hooks/useRealtimeSync";
+import { CatalogService, type CatalogSource } from "../services/catalog.service";
 
 export const useProductList = (filter: string) => {
   const [products, setProducts] = useState<ProductType[]>([]);
@@ -13,10 +12,14 @@ export const useProductList = (filter: string) => {
   const [search, setSearch] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [source, setSource] = useState<CatalogSource>("local");
 
-  useOnDataChanged(["products", "recipes", "recipe_ingredients", "categories"], () => {
-  loadProducts(true);
-});
+  useOnDataChanged(
+    ["products", "recipes", "recipe_ingredients", "categories"],
+    () => {
+      loadProducts(true);
+    },
+  );
 
 
   const filteredProducts = products.filter((p) =>
@@ -33,13 +36,18 @@ export const useProductList = (filter: string) => {
     async (silent = false) => {
       if (!silent) setIsLoading(true);
       try {
-        const [loadedProducts, loadedRecipes] = await Promise.all([
-          // Pasa category_id solo cuando hay filtro activo; "" trae todo el catálogo
-          ProductsService.getAllMenu(filter ? { category_id: filter } : undefined),
-          RecipesService.getAll(),
+        const [productsResult, recipesResult] = await Promise.all([
+          CatalogService.getProducts(filter || undefined),
+          CatalogService.getRecipes(),
         ]);
-        setProducts(loadedProducts);
-        setRecipes(loadedRecipes);
+        setProducts(productsResult.data);
+        setRecipes(recipesResult.data);
+        setSource(
+          productsResult.source === "server" &&
+          recipesResult.source === "server"
+            ? "server"
+            : "local",
+        );
       } catch (error) {
         Alert.alert("Error", "Failed to load products and recipes");
         console.log(error);
@@ -66,5 +74,6 @@ export const useProductList = (filter: string) => {
     isLoading,
     isRefreshing,
     setIsRefreshing,
+    source,
   };
 };

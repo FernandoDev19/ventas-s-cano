@@ -267,7 +267,7 @@ export const OrderCardKDS = ({
               color={kindInfo.color}
             />
             <Text style={{ color: C.muted, fontSize: 14, fontWeight: "700" }}>
-              #{String(item.id).slice(0, 6).toUpperCase()}
+              #{item.order_number ?? String(item.id).slice(0, 6).toUpperCase()}
             </Text>
           </View>
 

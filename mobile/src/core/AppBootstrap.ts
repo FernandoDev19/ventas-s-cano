@@ -7,6 +7,9 @@ import { useEffect, useState } from "react";
 import { useNotifications } from "../shared/hooks/useNotifications";
 import NetInfo from "@react-native-community/netinfo";
 import { setAudioModeAsync } from "expo-audio";
+import { supabase } from "./config/supabase";
+import { ProfileService } from "../features/sales/services/profile.service";
+import { PendingReconciliations } from "../features/menu/services/pending-reconciliations";
 
 export const AppBootstrap = () => {
   const [isInitialized, setIsInitialized] = useState(false);
@@ -32,6 +35,27 @@ export const AppBootstrap = () => {
 
     let unsubscribeNetInfo: (() => void) | undefined;
 
+    const syncIfAuthenticated = async () => {
+      try {
+        const {
+          data: { session },
+          error,
+        } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (session) {
+          await SyncService.run(true);
+          void PendingReconciliations.flush().catch((error) => {
+            console.error(
+              "Error sincronizando reconciliaciones pendientes:",
+              error,
+            );
+          });
+        }
+      } catch (error) {
+        console.error("Error verificando la sesión para sincronizar:", error);
+      }
+    };
+
     async function inicializarTodo() {
       try {
         // 1. Inicializar la base de datos local SQLite
@@ -42,39 +66,41 @@ export const AppBootstrap = () => {
         //   await seeders.run();
         // }
 
-        // 3. Forzar una sincronización inicial por si quedaron ventas reales con '0' antes de cerrar la app
-        SyncService.run().catch((error) =>
-          console.error("Error en sincronización inicial:", error),
-        );
+        await syncIfAuthenticated();
 
         // 4. Configurar el escuchador de red de forma correcta en el nivel superior
         unsubscribeNetInfo = NetInfo.addEventListener((state) => {
           if (state.isConnected) {
-            // console.log(
-            //   "LOG [RED]: ¡Internet detectado! Ejecutando SyncService...",
-            // );
-            SyncService.run();
+            void syncIfAuthenticated();
           }
         });
 
         // 5. Verificar alertas de deudas expiradas
-        const debts = await SalesService.getDebtSales();
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (session) {
+          const { role } = await ProfileService.getCurrentUserRole();
+          if (role === "admin" || role === "cashier") {
+            const debts = await SalesService.getDebtSales();
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
 
-        const dueDebts = debts.filter((d) => {
-          if (!d.debt_date) return false;
-          const dueDate = new Date(d.debt_date);
-          dueDate.setHours(0, 0, 0, 0);
-          return dueDate <= today;
-        });
+            const dueDebts = debts.filter((d) => {
+              if (!d.debt_date) return false;
+              const dueDate = new Date(d.debt_date);
+              dueDate.setHours(0, 0, 0, 0);
+              return dueDate <= today;
+            });
 
-        if (dueDebts.length > 0) {
-          Alert.alert(
-            "Deudas Pendientes",
-            `Tienes ${dueDebts.length} venta(s) fiada(s) cuya fecha de cobro es hoy o ya expiró. ¡Revisa los reportes o deudas!`,
-            [{ text: "Entendido", style: "default" }],
-          );
+            if (dueDebts.length > 0) {
+              Alert.alert(
+                "Deudas Pendientes",
+                `Tienes ${dueDebts.length} venta(s) fiada(s) cuya fecha de cobro es hoy o ya expiró. ¡Revisa los reportes o deudas!`,
+                [{ text: "Entendido", style: "default" }],
+              );
+            }
+          }
         }
       } catch (error) {
         console.error("Error crítico al arrancar la aplicación:", error);

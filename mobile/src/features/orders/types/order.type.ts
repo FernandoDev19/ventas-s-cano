@@ -10,6 +10,7 @@ export interface OrderItemDetail {
 
 export interface OrderPro {
   id: string;
+  order_number?: number;
   client_id: string | null;
   customer_name: string;
   customer_phone: string;

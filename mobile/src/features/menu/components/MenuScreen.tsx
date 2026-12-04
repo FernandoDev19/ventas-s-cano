@@ -12,7 +12,12 @@ type Props = {
 };
 
 const MenuScreen = ({ onChangeTab, activeTab }: Props) => {
-  const { filter, categories, setFilter } = useMenu();
+  const {
+    filter,
+    categories,
+    setFilter,
+    source: categoriesSource,
+  } = useMenu();
   const { role, loading } = useUserRole();
 
   if (loading) {
@@ -36,6 +41,7 @@ const MenuScreen = ({ onChangeTab, activeTab }: Props) => {
         categories={categories}
         filter={filter}
         setFilter={setFilter}
+        categoriesSource={categoriesSource}
       />
     </View>
   );

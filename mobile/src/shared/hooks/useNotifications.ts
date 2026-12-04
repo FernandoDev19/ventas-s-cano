@@ -17,22 +17,8 @@ Notifications.setNotificationHandler({
 });
 
 export const useNotifications = () => {
-  const saveTokenInSupabase = async (token: string) => {
-    const { error } = await supabase
-      .from("push_tokens")
-      .upsert([{ token: token, updated_at: new Date().toISOString() }], {
-        onConflict: "token",
-      });
-
-    if (error) {
-      console.error("Error guardando el token en la nube:", error);
-    } else {
-      console.log("✅ Token asegurado en Supabase para este teléfono.");
-    }
-  };
-
   // Tu función original melá, usando tu projectId real
-  const notificationsConfigurate = useCallback(async (role: string) => {
+  const notificationsConfigurate = useCallback(async () => {
     if (Platform.OS === "web") return;
     if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient)
       return; // Expo Go
@@ -55,19 +41,10 @@ export const useNotifications = () => {
     const { data: token } = await Notifications.getExpoPushTokenAsync({
       projectId: "b8ba3324-6576-458a-8010-7aa73314f49d",
     });
-    const { error } = await supabase
-      .from("push_tokens")
-      .upsert(
-        [
-          {
-            token,
-            role,
-            platform: Platform.OS,
-            updated_at: new Date().toISOString(),
-          },
-        ],
-        { onConflict: "token" },
-      );
+    const { error } = await supabase.rpc("register_push_token", {
+      p_token: token,
+      p_platform: Platform.OS,
+    });
     if (error) console.error("push_tokens:", error.message);
   }, []);
 

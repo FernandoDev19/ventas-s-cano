@@ -278,7 +278,7 @@ export const PrinterService = {
     cmds.push(this.text("PEDIDO WEB", "center", true));
     cmds.push(this.line());
 
-    cmds.push(this.text(`Pedido #${order.id}`, "center", true, "title"));
+    cmds.push(this.text(`Pedido #${order.order_number ?? order.id}`, "center", true, "title"));
 
     cmds.push(
       this.text(

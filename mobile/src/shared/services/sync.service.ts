@@ -1,6 +1,9 @@
 import DATABASE from "@/src/core/config/db";
 import { supabase } from "@/src/core/config/supabase";
 import NetInfo from "@react-native-community/netinfo";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { ProfileService } from "@/src/features/sales/services/profile.service";
+import type { UserRole } from "@/src/features/sales/services/profile.service";
 
 interface SyncConflict {
   table: string;
@@ -17,6 +20,41 @@ const ALL_TABLES = [
   "payroll_payments","expenses","expense_items","tables","cashier_shifts","cash_movements",
   "sales","deliveries","sale_products","sale_recipes",
 ];
+
+export const SYNC_TABLES_BY_ROLE: Record<UserRole, string[]> = {
+  admin: ALL_TABLES,
+  cashier: [
+    "categories",
+    "products",
+    "recipes",
+    "recipe_ingredients",
+    "clients",
+    "tables",
+    "cashier_shifts",
+    "cash_movements",
+    "sales",
+    "deliveries",
+    "sale_products",
+    "sale_recipes",
+  ],
+  kitchen: ["categories", "products", "recipes", "recipe_ingredients"],
+};
+
+const SYNC_WRITE_TABLES_BY_ROLE: Record<UserRole, string[]> = {
+  admin: ALL_TABLES,
+  cashier: [
+    "products",
+    "clients",
+    "tables",
+    "cashier_shifts",
+    "cash_movements",
+    "sales",
+    "deliveries",
+    "sale_products",
+    "sale_recipes",
+  ],
+  kitchen: [],
+};
 
 const tableColumnsCache = new Map<string, Set<string>>();
 
@@ -36,34 +74,28 @@ const getTableColumns = (tableName: string): Set<string> => {
   return cols;
 };
 
-let running = false,
-  queued = false;
-let lastRun = 0;
-let startedAt = 0;
-let runGeneration = 0;
-let queuedRunTimer: ReturnType<typeof setTimeout> | null = null;
+let running = false;
+let queued = false;
+let lastPull = 0;
+let forcePull = false;
+let pullInProgress = false;
+let pullSafetyTimer: ReturnType<typeof setTimeout> | null = null;
 
 const PAGE = 1000;
-const OVERLAP_MS = 10 * 60 * 1000;
-const getCursor = (table: string): string | null =>
-  (DATABASE.db.getFirstSync(
-    "SELECT last_pull FROM sync_meta WHERE table_name = ?",
-    [table],
-  ) as any)?.last_pull ?? null;
-const setCursor = (table: string, value: string) =>
-  DATABASE.db.runSync(
-    "INSERT OR REPLACE INTO sync_meta (table_name, last_pull) VALUES (?, ?)",
-    [table, value],
-  );
+const PULL_EVERY_MS = 60_000;
+const cursorKey = (table: string) => `@sync_cursor:${table}`;
 
-const fetchAll = async (table: string, since?: string | null) => {
+const fetchSince = async (table: string, since: string | null) => {
   const all: any[] = [];
   for (let from = 0; ; from += PAGE) {
-    let query = supabase.from(table).select("*");
-    if (since) query = query.gte("updated_at", since);
-    const { data, error } = await query
+    let query = supabase
+      .from(table)
+      .select("*")
+      .order("server_updated_at", { ascending: true })
       .order("id", { ascending: true })
       .range(from, from + PAGE - 1);
+    if (since) query = query.gte("server_updated_at", since);
+    const { data, error } = await query;
     if (error) throw error;
     all.push(...(data ?? []));
     if (!data || data.length < PAGE) break;
@@ -73,6 +105,13 @@ const fetchAll = async (table: string, since?: string | null) => {
 
 export const SyncService = {
   getCloudDiff: async () => {
+    const { role, error: roleError } =
+      await ProfileService.getCurrentUserRole();
+    if (!role || roleError) {
+      throw new Error("No se puede consultar la nube sin un perfil válido.");
+    }
+
+    const accessibleTables = new Set(SYNC_TABLES_BY_ROLE[role]);
     const out: {
       table: string;
       local: number;
@@ -80,6 +119,7 @@ export const SyncService = {
       error: string | null;
     }[] = [];
     for (const t of ALL_TABLES) {
+      if (!accessibleTables.has(t)) continue;
       let local = 0;
       try {
         local =
@@ -117,60 +157,43 @@ export const SyncService = {
       };
     }),
 
-  /**
-   * Ejecuta la sincronización bidireccional completa (Pull -> Push)
-   */
   run: async (force = false) => {
-    const now = Date.now();
+    if (force && !pullInProgress) forcePull = true;
     if (running) {
-      if (now - startedAt < 120_000) {
-        queued = true;
-        return;
-      }
-      console.error(
-        "La sincronización superó 120 segundos; reiniciando el ciclo.",
-      );
-      runGeneration++;
-      running = false;
-    }
-
-    const elapsed = now - lastRun;
-    if (!force && elapsed < 15_000) {
       queued = true;
-      if (!running && queuedRunTimer === null) {
-        queuedRunTimer = setTimeout(() => {
-          queuedRunTimer = null;
-          if (queued) {
-            void SyncService.run().catch((error) =>
-              console.error("Error en sincronización programada:", error),
-            );
-          }
-        }, 15_000 - elapsed);
-      }
       return;
     }
-    lastRun = now;
-    if (queuedRunTimer !== null) {
-      clearTimeout(queuedRunTimer);
-      queuedRunTimer = null;
-    }
 
-    const currentRun = ++runGeneration;
     running = true;
-    startedAt = Date.now();
     try {
       do {
         queued = false;
         await SyncService._runOnce();
-      } while (queued && currentRun === runGeneration);
+      } while (queued);
     } finally {
-      if (currentRun === runGeneration) {
-        running = false;
-      }
+      running = false;
     }
   },
   _runOnce: async () => {
     try {
+      const {
+        data: { session },
+        error: authError,
+      } = await supabase.auth.getSession();
+      if (authError) throw authError;
+      if (!session) {
+        console.log("Sincronización omitida: no hay una sesión autenticada.");
+        return;
+      }
+
+      const { role, error: roleError } =
+        await ProfileService.getCurrentUserRole();
+      if (!role || roleError) {
+        throw new Error("La sesión no tiene un perfil con rol autorizado.");
+      }
+      const accessibleTables = new Set(SYNC_TABLES_BY_ROLE[role]);
+      const writableTables = new Set(SYNC_WRITE_TABLES_BY_ROLE[role]);
+
       // 1. Verificar si hay internet
       const network = await NetInfo.fetch();
       if (!network.isConnected) {
@@ -182,7 +205,7 @@ export const SyncService = {
 
       console.log("🔄 Iniciando sincronización bidireccional con Supabase...");
 
-      const tablasParaBajar = [
+      const pullOrder = [
         "categories",
         "products",
         "recipes",
@@ -202,28 +225,56 @@ export const SyncService = {
         "sale_recipes",
       ];
 
-      for (const table of tablasParaBajar) {
-        await SyncService.mergePullTable(table);
+      const shouldPull =
+        forcePull || Date.now() - lastPull >= PULL_EVERY_MS;
+      if (shouldPull) {
+        forcePull = false;
+        lastPull = Date.now();
+        pullInProgress = true;
+        try {
+          const pullResults = await Promise.all(
+            pullOrder
+              .filter((table) => accessibleTables.has(table))
+              .map((table) => SyncService.mergePullTable(table)),
+          );
+          if (pullResults.some((success) => !success)) {
+            console.warn("Una o más tablas no pudieron completar el pull.");
+          }
+          if (pullSafetyTimer) clearTimeout(pullSafetyTimer);
+          pullSafetyTimer = setTimeout(() => {
+            pullSafetyTimer = null;
+            void SyncService.run().catch((error) =>
+              console.error("Error en pull periódico de sincronización:", error),
+            );
+          }, PULL_EVERY_MS);
+        } finally {
+          pullInProgress = false;
+        }
       }
 
-      await SyncService.pushTable("categories");
-      await SyncService.pushTable("products");
-      await SyncService.pushTable("clients");
-      await SyncService.pushTable("recipes");
-      await SyncService.pushTable("sales");
-      await SyncService.pushTable("deliveries");
-      await SyncService.pushTable("sale_products");
-      await SyncService.pushTable("sale_recipes");
-      await SyncService.pushTable("recipe_ingredients");
-      await SyncService.pushTable("suppliers");
-      await SyncService.pushTable("employees");
-      await SyncService.pushTable("expenses");
-      await SyncService.pushTable("tables");
-      await SyncService.pushTable("cashier_shifts");
-      await SyncService.pushTable("cash_movements");
-
-      await SyncService.pushTable("payroll_payments");
-      await SyncService.pushTable("expense_items");
+      const pushOrder = [
+        "categories",
+        "products",
+        "clients",
+        "recipes",
+        "sales",
+        "deliveries",
+        "sale_products",
+        "sale_recipes",
+        "recipe_ingredients",
+        "suppliers",
+        "employees",
+        "expenses",
+        "tables",
+        "cashier_shifts",
+        "cash_movements",
+        "payroll_payments",
+        "expense_items",
+      ];
+      for (const table of pushOrder) {
+        if (!writableTables.has(table)) continue;
+        await SyncService.pushTable(table, role);
+      }
 
       console.log("✅ Sincronización completada exitosamente!");
       if (SYNC_LOG.length > 0) {
@@ -267,13 +318,14 @@ export const SyncService = {
     try {
       console.log(`📥 Descargando [${tableName}]...`);
 
-      // 1. Traer todos los datos de Supabase
-      const since = getCursor(tableName);
-      const cloudRecords = await fetchAll(tableName, since);
+      const since = await AsyncStorage.getItem(cursorKey(tableName));
+      const cloudRecords = await fetchSince(tableName, since);
+      if (cloudRecords.length === 0) {
+        delete LAST_ERRORS["↓" + tableName];
+        return true;
+      }
 
-      // 2. Para cada registro, comparar timestamps
       DATABASE.db.execSync("PRAGMA foreign_keys = OFF;");
-
       try {
         DATABASE.db.withTransactionSync(() => {
           for (const cloudRecord of cloudRecords) {
@@ -339,40 +391,15 @@ export const SyncService = {
               }
             }
           }
-
-          if (!since) {
-            const cloudIds = new Set(cloudRecords.map((r: any) => String(r.id)));
-            const synced: { id: string }[] = DATABASE.db.getAllSync(
-              `SELECT id FROM ${tableName} WHERE sincronizado = 1`,
-            );
-            for (const { id } of synced) {
-              if (!cloudIds.has(String(id))) {
-                DATABASE.db.runSync(
-                  `DELETE FROM ${tableName} WHERE id = ?`,
-                  [id],
-                );
-              }
-            }
-          }
         });
-        const maxT = cloudRecords.reduce(
-          (max: number, r: any) =>
-            Math.max(max, new Date(r.updated_at || 0).getTime()),
-          0,
-        );
-        if (maxT > 0) {
-          setCursor(
-            tableName,
-            new Date(maxT - OVERLAP_MS).toISOString(),
-          );
-        }
-        return true;
-      } catch (err) {
-        console.error(`❌ Error en mergePullTable [${tableName}]:`, err);
-        return false;
       } finally {
         DATABASE.db.execSync("PRAGMA foreign_keys = ON;");
       }
+
+      const last = cloudRecords[cloudRecords.length - 1].server_updated_at;
+      if (last) await AsyncStorage.setItem(cursorKey(tableName), last);
+      delete LAST_ERRORS["↓" + tableName];
+      return true;
     } catch (err) {
       LAST_ERRORS["↓" + tableName] = String(err);
       console.error(`❌ Error en mergePullTable [${tableName}]:`, err);
@@ -399,17 +426,59 @@ export const SyncService = {
     DATABASE.db.runSync(query, values);
   },
 
-  pushTable: async (tableName: string): Promise<boolean> => {
+  pushTable: async (tableName: string, role: UserRole): Promise<boolean> => {
     const pending: any[] = DATABASE.db.getAllSync(
       `SELECT * FROM ${tableName} WHERE sincronizado = 0`,
     );
     if (pending.length === 0) return true;
+
+    const markSyncedIfUnchanged = (records: any[]) => {
+      DATABASE.db.withTransactionSync(() => {
+        for (const record of records) {
+          DATABASE.db.runSync(
+            `UPDATE ${tableName} SET sincronizado = 1 WHERE id = ? AND updated_at = ?`,
+            [record.id, record.updated_at],
+          );
+        }
+      });
+    };
 
     console.log(`📤 Pusheando ${pending.length} cambios de [${tableName}]...`);
     try {
       let hasErrors = false;
       for (let i = 0; i < pending.length; i += 200) {
         const chunk = pending.slice(i, i + 200);
+        if (tableName === "products" && role === "cashier") {
+          const successfulRecords: any[] = [];
+          for (const record of chunk) {
+            const { data, error } = await supabase
+              .from("products")
+              .update({
+                stock: record.stock,
+                updated_at: record.updated_at,
+              })
+              .eq("id", record.id)
+              .select("id")
+              .maybeSingle();
+
+            if (error || !data) {
+              hasErrors = true;
+              LAST_ERRORS[tableName] =
+                error?.message ?? `Producto ${record.id} no encontrado.`;
+              console.error(
+                `❌ [${tableName}] No se pudo sincronizar el stock de ${record.id}:`,
+                LAST_ERRORS[tableName],
+              );
+              continue;
+            }
+            successfulRecords.push(record);
+          }
+
+          if (successfulRecords.length)
+            markSyncedIfUnchanged(successfulRecords);
+          continue;
+        }
+
         // se sube TAMBIÉN deleted_at: el borrado viaja como un update
         const payload = chunk.map(({ sincronizado, ...rest }) => {
           if (tableName === "sale_products") {
@@ -421,7 +490,7 @@ export const SyncService = {
 
         const { error } = await supabase.from(tableName).upsert(payload);
         if (error) {
-          const okIds: string[] = [];
+          const successfulRecords: any[] = [];
           let fails = 0;
           for (let j = 0; j < payload.length && fails < 3; j++) {
             const { error: e2 } = await supabase
@@ -436,22 +505,14 @@ export const SyncService = {
                 e2.message,
               );
             } else {
-              okIds.push(chunk[j].id);
+              successfulRecords.push(chunk[j]);
             }
           }
-          if (okIds.length) {
-            DATABASE.db.runSync(
-              `UPDATE ${tableName} SET sincronizado = 1 WHERE id IN (${okIds.map(() => "?").join(",")})`,
-              okIds,
-            );
-          }
+          if (successfulRecords.length)
+            markSyncedIfUnchanged(successfulRecords);
           continue;
         }
-        const ids = chunk.map((r) => r.id);
-        DATABASE.db.runSync(
-          `UPDATE ${tableName} SET sincronizado = 1 WHERE id IN (${ids.map(() => "?").join(",")})`,
-          ids,
-        );
+        markSyncedIfUnchanged(chunk);
       }
       if (hasErrors) {
         console.warn(
@@ -480,6 +541,9 @@ export const SyncService = {
 
   fullPull: async () => {
     DATABASE.db.runSync("DELETE FROM sync_meta");
+    await AsyncStorage.multiRemove(ALL_TABLES.map(cursorKey));
+    lastPull = 0;
+    forcePull = true;
     await SyncService.run();
   },
 };

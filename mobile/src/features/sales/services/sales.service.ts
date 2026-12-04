@@ -138,7 +138,7 @@ export const SalesService = {
       }
     });
 
-    SyncService.run(true).catch((err) =>
+    SyncService.run().catch((err) =>
       console.error("Error sincronizando al crear venta:", err),
     );
 
@@ -263,7 +263,7 @@ export const SalesService = {
       });
 
       // Disparar la sincronización
-      SyncService.run(true).catch((err) =>
+      SyncService.run().catch((err) =>
         console.error("Error sincronizando al aceptar orden web:", err),
       );
 
@@ -786,7 +786,7 @@ export const SalesService = {
       }
     });
 
-    SyncService.run(true).catch((err) =>
+    SyncService.run().catch((err) =>
       console.error("Error sincronizando al actualizar venta:", err),
     );
   },
@@ -821,7 +821,7 @@ export const SalesService = {
       );
     });
 
-    SyncService.run(true).catch((err) =>
+    SyncService.run().catch((err) =>
       console.error("Error sincronizando al borrar/anular venta:", err),
     );
   },
@@ -900,7 +900,7 @@ export const SalesService = {
       );
     }
 
-    SyncService.run(true).catch((err) =>
+    SyncService.run().catch((err) =>
       console.error("Error sincronizando al marcar como pagada:", err),
     );
   },
@@ -941,7 +941,7 @@ export const SalesService = {
       [orderId, new Date().toISOString(), saleId],
     );
 
-    SyncService.run(true).catch((err) =>
+    SyncService.run().catch((err) =>
       console.error("Error sincronizando enlace venta-orden:", err),
     );
   },

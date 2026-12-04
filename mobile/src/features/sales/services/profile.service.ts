@@ -2,7 +2,8 @@ import { supabase } from "@/src/core/config/supabase";
 
 export type UserRole = "admin" | "cashier" | "kitchen";
 
-const DEFAULT_ROLE: UserRole = "cashier";
+const isUserRole = (role: unknown): role is UserRole =>
+  role === "admin" || role === "cashier" || role === "kitchen";
 
 export const ProfileService = {
   getCurrentUserRole: async (): Promise<{
@@ -26,14 +27,18 @@ export const ProfileService = {
 
       if (error) {
         console.error("Error obteniendo perfil/rol:", error.message);
-        // Fallback consistente: cashier, pero marcamos que hubo error
-        return { role: DEFAULT_ROLE, error: true };
+        return { role: null, error: true };
       }
 
-      return { role: (data?.role as UserRole) || DEFAULT_ROLE, error: false };
+      if (!data || !isUserRole(data.role)) {
+        console.error("El perfil autenticado no tiene un rol válido.");
+        return { role: null, error: true };
+      }
+
+      return { role: data.role, error: false };
     } catch (err) {
       console.error("Error crítico obteniendo rol:", err);
-      return { role: DEFAULT_ROLE, error: true };
+      return { role: null, error: true };
     }
   },
 };

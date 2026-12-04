@@ -6,6 +6,7 @@ export type RecipeIngredientType = {
   product_image?: string;
   quantity: number;
   product_cost?: number;
+  product_stock?: number;
   sincronizado?: 0 | 1;
   updated_at?: string;
 };
@@ -22,6 +23,7 @@ export type RecipeType = {
   maxUnits?: number;
   // Calculated field: true if all ingredients have enough stock
   canPrepare?: boolean;
+  stock?: number;
   sincronizado?: 0 | 1;
   updated_at?: string;
 };

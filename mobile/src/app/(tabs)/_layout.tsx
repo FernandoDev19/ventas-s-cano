@@ -22,7 +22,7 @@ const activeColor = "#ff5722";
  * Barra inferior: máximo 4 botones por rol.
  *  - admin:   Vender · Ventas · Gastos · Más
  *  - cashier: Vender · Ventas · Caja   · Más
- *  - kitchen: Vender · Cocina
+ *  - kitchen: Cocina
  *
  * Las rutas con roles: [] siguen existiendo (para no romper imports ni
  * notificaciones) pero NO aparecen en la barra; se llegan desde "Más".
@@ -32,7 +32,7 @@ const tabs = [
     name: "index",
     title: "Vender",
     icon: "flash",
-    roles: ["admin", "cashier", "kitchen"],
+    roles: ["admin", "cashier"],
   },
   {
     name: "(sales)/sales",
@@ -107,12 +107,12 @@ export default function TabLayout() {
 
   const { notificationsConfigurate, listenToNotifications } =
     useNotifications();
-  
-  useRealtimeSync(!!role);
-    
+
+  useRealtimeSync(role);
+
   useEffect(() => {
     if (!role) return;
-    notificationsConfigurate(role);
+    notificationsConfigurate();
     return listenToNotifications(role);
   }, [role, notificationsConfigurate, listenToNotifications]);
 

@@ -223,6 +223,7 @@ export const useChangeOrderStatus = ({
       const message = buildOrderAcceptedMessage({
         customerName: orden.customer_name,
         orderId: orden.id,
+        orderNumber: orden.order_number,
         total: orden.total_price,
         nequiPaymentInfo:
           paymentPreference === "nequi" ? nequiPaymentInfo.trim() : undefined,

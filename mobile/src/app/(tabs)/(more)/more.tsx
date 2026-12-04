@@ -155,37 +155,39 @@ export default function MoreTab() {
           <ThemeToggle />
         </View>
 
-        <View
-          style={{
-            marginHorizontal: 16,
-            marginBottom: 12,
-            padding: 14,
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            backgroundColor: c.card,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: c.line,
-          }}
-        >
-          <View style={{ flex: 1, marginRight: 12 }}>
-            <Text style={{ color: c.text, fontWeight: "700", fontSize: 15 }}>
-              Vender sin stock
-            </Text>
-            <Text style={{ color: c.muted, fontSize: 13, marginTop: 2 }}>
-              {allowNoStock
-                ? "Se puede vender aunque el inventario esté en 0 (el stock queda en negativo)."
-                : "Los productos agotados no se pueden agregar al pedido."}
-            </Text>
+        {userRole === "admin" && (
+          <View
+            style={{
+              marginHorizontal: 16,
+              marginBottom: 12,
+              padding: 14,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              backgroundColor: c.card,
+              borderRadius: 16,
+              borderWidth: 1,
+              borderColor: c.line,
+            }}
+          >
+            <View style={{ flex: 1, marginRight: 12 }}>
+              <Text style={{ color: c.text, fontWeight: "700", fontSize: 15 }}>
+                Vender sin stock
+              </Text>
+              <Text style={{ color: c.muted, fontSize: 13, marginTop: 2 }}>
+                {allowNoStock
+                  ? "Se puede vender aunque el inventario esté en 0 (el stock queda en negativo)."
+                  : "Los productos agotados no se pueden agregar al pedido."}
+              </Text>
+            </View>
+            <Switch
+              value={allowNoStock}
+              onValueChange={setAllowNoStock}
+              trackColor={{ false: c.line, true: "#ff572266" }}
+              thumbColor={allowNoStock ? "#ff5722" : c.soft}
+            />
           </View>
-          <Switch
-            value={allowNoStock}
-            onValueChange={setAllowNoStock}
-            trackColor={{ false: c.line, true: "#ff572266" }}
-            thumbColor={allowNoStock ? "#ff5722" : c.soft}
-          />
-        </View>
+        )}
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
           {items
