@@ -12,17 +12,16 @@ import CloseShiftModal from "./components/CloseShiftModal";
 export default function CashierArchiveScreen() {
   const {
     currentShift,
+    addMovement,
     movements,
     closedShifts,
     historyDate,
     setHistoryDate,
     isLoading,
     openShift,
-    addMovement,
     showOpenModal,
     setShowOpenModal,
     showMovementModal,
-    setShowMovementModal,
     showCloseModal,
     setShowCloseModal,
     totals,
@@ -35,6 +34,13 @@ export default function CashierArchiveScreen() {
     isClosing,
     cancelCloseShift,
     handleCloseShift,
+    updateMovement,
+    deleteMovement,
+    editingMovement,
+    openNewMovement,
+    openEditMovement,
+    closeMovementModal,
+    confirmDeleteMovement,
   } = useCashierScreen();
 
   if (isLoading) {
@@ -53,20 +59,24 @@ export default function CashierArchiveScreen() {
             <CurrentShiftCard
               shift={currentShift}
               totals={totals}
-              onMovement={() => setShowMovementModal(true)}
+              onMovement={openNewMovement}
               onClose={() => setShowCloseModal(true)}
             />
-            <CashMovementList movements={movements} />
+            <CashMovementList
+              movements={movements}
+              onEdit={openEditMovement}
+              onDelete={confirmDeleteMovement}
+            />
           </>
         ) : (
           <OpenShiftPrompt onPress={() => setShowOpenModal(true)} />
         )}
 
         <ShiftHistory
-  shifts={closedShifts}
-  historyDate={historyDate}
-  onChangeDate={setHistoryDate}
-/>
+          shifts={closedShifts}
+          historyDate={historyDate}
+          onChangeDate={setHistoryDate}
+        />
       </View>
 
       <OpenShiftModal
@@ -76,8 +86,12 @@ export default function CashierArchiveScreen() {
       />
       <CashMovementModal
         visible={showMovementModal}
-        onClose={() => setShowMovementModal(false)}
-        onAdd={addMovement}
+        movement={editingMovement}
+        onClose={closeMovementModal}
+        onAdd={(p) =>
+          addMovement(p.type, p.description, p.amount, p.notes, p.method)
+        }
+        onUpdate={(id, p) => updateMovement(id, p)}
       />
       <CloseShiftModal
         visible={showCloseModal}

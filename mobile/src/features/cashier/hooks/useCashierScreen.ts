@@ -3,6 +3,7 @@ import { Alert } from "react-native";
 import { priceFormat } from "@/src/shared/helpers/price-format.helper";
 import type { ShiftTotals } from "../services/cashier.service";
 import { useCashier } from "./useCashier";
+import { CashMovement } from "../types/shift.type";
 
 const parseCount = (value: string) => Number(value.replace(/[^0-9]/g, "")) || 0;
 
@@ -15,6 +16,29 @@ export const useCashierScreen = () => {
   const [cashCount, setCashCount] = useState("");
   const [nequiCount, setNequiCount] = useState("");
   const [isClosing, setIsClosing] = useState(false);
+  const [editingMovement, setEditingMovement] = useState<CashMovement | null>(null);
+
+  const openNewMovement = () => {
+    setEditingMovement(null);
+    setShowMovementModal(true);
+  };
+  const openEditMovement = (m: CashMovement) => {
+    setEditingMovement(m);
+    setShowMovementModal(true);
+  };
+  const closeMovementModal = () => {
+    setShowMovementModal(false);
+    setEditingMovement(null);
+  };
+  const confirmDeleteMovement = (m: CashMovement) =>
+    Alert.alert(
+      "Eliminar movimiento",
+      `¿Eliminar "${m.description}" por ${priceFormat(m.amount)}? El arqueo se recalculará.`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        { text: "Eliminar", style: "destructive", onPress: () => void cashier.deleteMovement(m.id) },
+      ],
+    );
 
   useEffect(() => {
     if (cashier.currentShift?.status === "open") {
@@ -76,5 +100,10 @@ export const useCashierScreen = () => {
     isClosing,
     cancelCloseShift,
     handleCloseShift,
+    editingMovement,
+    openNewMovement,
+    openEditMovement,
+    closeMovementModal,
+    confirmDeleteMovement
   };
 };

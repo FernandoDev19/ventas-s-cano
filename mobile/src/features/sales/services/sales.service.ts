@@ -8,7 +8,10 @@ import {
   parseLocalDate,
   toLocalDateStr,
 } from "@/src/shared/helpers/date.helper";
-import { CashierService } from "../../cashier/services/cashier.service";
+import {
+  CashierService,
+  shiftStartISO,
+} from "../../cashier/services/cashier.service";
 
 const productCost = async (productId: string): Promise<number> => {
   const r: any = await DATABASE.db.getFirstAsync(
@@ -48,7 +51,11 @@ const stockRecipes = async (
     for (const ingredient of ingredients) {
       await DATABASE.db.runAsync(
         "UPDATE products SET stock = stock + ?, sincronizado = 0, updated_at = ? WHERE id = ?",
-        [sign * ingredient.quantity * recipe.quantity, now, ingredient.product_id],
+        [
+          sign * ingredient.quantity * recipe.quantity,
+          now,
+          ingredient.product_id,
+        ],
       );
     }
   }
@@ -156,7 +163,8 @@ export const SalesService = {
 
   crearVentaDesdeOrdenWeb: async (
     orden: OrderPro,
-    tipoPago: "efectivo" | "transferencia" | "nequi" | "deuda" | "contraentrega",
+    tipoPago:
+      "efectivo" | "transferencia" | "nequi" | "deuda" | "contraentrega",
   ): Promise<string> => {
     try {
       await requireOpenCashier();
@@ -164,9 +172,10 @@ export const SalesService = {
       const hoy = new Date().toISOString();
       const isCOD = tipoPago === "contraentrega";
       const isDebt = tipoPago === "deuda" || isCOD;
-      const debtDateStr = tipoPago === "deuda"
-        ? new Date(Date.now() + 7 * 864e5).toISOString().split("T")[0]
-        : null;
+      const debtDateStr =
+        tipoPago === "deuda"
+          ? new Date(Date.now() + 7 * 864e5).toISOString().split("T")[0]
+          : null;
       const saleId = uuidv4();
 
       await DATABASE.db.withTransactionAsync(async () => {
@@ -223,8 +232,16 @@ export const SalesService = {
             // Es un producto individual
             await DATABASE.db.runAsync(
               "INSERT INTO sale_products (id, sale_id, product_id, quantity, price, cost, sincronizado, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-              [uuidv4(), saleId, item.product_id, item.quantity, item.price_at_time,
-              await productCost(item.product_id), 0, hoy],
+              [
+                uuidv4(),
+                saleId,
+                item.product_id,
+                item.quantity,
+                item.price_at_time,
+                await productCost(item.product_id),
+                0,
+                hoy,
+              ],
             );
 
             // Deducir stock del producto local
@@ -238,8 +255,16 @@ export const SalesService = {
 
             await DATABASE.db.runAsync(
               "INSERT INTO sale_recipes (id, sale_id, recipe_id, quantity, price, cost, sincronizado, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-              [uuidv4(), saleId, item.recipe_id, item.quantity, item.price_at_time,
-              await recipeCost(item.recipe_id), 0, hoy],
+              [
+                uuidv4(),
+                saleId,
+                item.recipe_id,
+                item.quantity,
+                item.price_at_time,
+                await recipeCost(item.recipe_id),
+                0,
+                hoy,
+              ],
             );
 
             const ingredientes = await DATABASE.db.getAllAsync<{
@@ -297,7 +322,9 @@ export const SalesService = {
       if (options.ranges.length === 0) return [];
       where.push(
         "(" +
-          options.ranges.map(() => "s.created_at BETWEEN ? AND ?").join(" OR ") +
+          options.ranges
+            .map(() => "s.created_at BETWEEN ? AND ?")
+            .join(" OR ") +
           ")",
       );
       for (const r of options.ranges) params.push(r.startISO, r.endISO);
@@ -379,10 +406,10 @@ export const SalesService = {
           [startDateStr],
         ),
         DATABASE.db.getAllAsync(
-          `SELECT s.*, c.name as client_name 
-           FROM sales s 
-           LEFT JOIN clients c ON s.client_id = c.id 
-           WHERE s.status IS NULL OR s.status != 'cancelled' 
+          `SELECT s.*, c.name as client_name
+           FROM sales s
+           LEFT JOIN clients c ON s.client_id = c.id
+           WHERE s.status IS NULL OR s.status != 'cancelled'
            ORDER BY s.created_at DESC LIMIT 5`,
         ),
       ]);
@@ -394,9 +421,9 @@ export const SalesService = {
       debt_date: sale.debt_date ? parseLocalDate(sale.debt_date) : null,
       client: sale.client_id
         ? {
-          id: sale.client_id,
-          name: sale.client_name,
-        }
+            id: sale.client_id,
+            name: sale.client_name,
+          }
         : null,
     }));
 
@@ -465,10 +492,10 @@ export const SalesService = {
           [startISO, endISO, startISO, endISO],
         ),
         DATABASE.db.getAllAsync(
-          `SELECT s.*, c.name as client_name 
-           FROM sales s 
-           LEFT JOIN clients c ON s.client_id = c.id 
-           WHERE (s.status IS NULL OR s.status != 'cancelled') AND s.deleted_at IS NULL AND s.created_at BETWEEN ? AND ? 
+          `SELECT s.*, c.name as client_name
+           FROM sales s
+           LEFT JOIN clients c ON s.client_id = c.id
+           WHERE (s.status IS NULL OR s.status != 'cancelled') AND s.deleted_at IS NULL AND s.created_at BETWEEN ? AND ?
            ORDER BY s.created_at DESC`,
           [startISO, endISO],
         ),
@@ -506,9 +533,9 @@ export const SalesService = {
         debt_date: s.debt_date ? new Date(s.debt_date) : null,
         client: s.client_id
           ? {
-            id: s.client_id,
-            name: s.client_name,
-          }
+              id: s.client_id,
+              name: s.client_name,
+            }
           : null,
       })),
     };
@@ -518,14 +545,14 @@ export const SalesService = {
     id: string,
   ): Promise<
     | (SaleType & {
-      products: any[];
-      recipes: any[];
-      client: { id: string; name: string; phone?: string | null } | null;
-    })
+        products: any[];
+        recipes: any[];
+        client: { id: string; name: string; phone?: string | null } | null;
+      })
     | null
   > => {
     const sale: any = await DATABASE.db.getFirstAsync(
-      `SELECT 
+      `SELECT
         s.*,
         c.id as client_id,
         c.name as client_name,
@@ -563,10 +590,10 @@ export const SalesService = {
       recipes,
       client: sale.client_id
         ? {
-          id: sale.client_id,
-          name: sale.client_name,
-          phone: sale.client_phone,
-        }
+            id: sale.client_id,
+            name: sale.client_name,
+            phone: sale.client_phone,
+          }
         : null,
     };
   },
@@ -829,9 +856,9 @@ export const SalesService = {
   getTodaySales: async (): Promise<SaleType[]> => {
     const todayStr = new Date().toISOString().split("T")[0];
     const sales = await DATABASE.db.getAllAsync(
-      `SELECT s.*, c.name as client_name 
-       FROM sales s 
-       LEFT JOIN clients c ON s.client_id = c.id 
+      `SELECT s.*, c.name as client_name
+       FROM sales s
+       LEFT JOIN clients c ON s.client_id = c.id
        WHERE s.created_at = ? AND (s.status IS NULL OR s.status != 'cancelled')`,
       [todayStr],
     );
@@ -842,19 +869,19 @@ export const SalesService = {
       debt_date: sale.debt_date ? parseLocalDate(sale.debt_date) : null,
       client: sale.client_id
         ? {
-          id: sale.client_id,
-          name: sale.client_name,
-        }
+            id: sale.client_id,
+            name: sale.client_name,
+          }
         : null,
     }));
   },
 
   getDebtSales: async (): Promise<SaleType[]> => {
     const sales = await DATABASE.db.getAllAsync(
-      `SELECT s.*, c.name as client_name 
-       FROM sales s 
-       LEFT JOIN clients c ON s.client_id = c.id 
-       WHERE s.is_debt = 1 AND (s.status IS NULL OR s.status != 'cancelled') 
+      `SELECT s.*, c.name as client_name
+       FROM sales s
+       LEFT JOIN clients c ON s.client_id = c.id
+       WHERE s.is_debt = 1 AND (s.status IS NULL OR s.status != 'cancelled')
        ORDER BY s.created_at DESC`,
     );
     return sales.map((sale: any) => ({
@@ -864,9 +891,9 @@ export const SalesService = {
       debt_date: sale.debt_date ? parseLocalDate(sale.debt_date) : null,
       client: sale.client_id
         ? {
-          id: sale.client_id,
-          name: sale.client_name,
-        }
+            id: sale.client_id,
+            name: sale.client_name,
+          }
         : null,
     }));
   },
@@ -876,7 +903,7 @@ export const SalesService = {
     method: string = "efectivo",
   ): Promise<void> => {
     const s: any = await DATABASE.db.getFirstAsync(
-      "SELECT debt_amount, payment_method FROM sales WHERE id = ?",
+      "SELECT debt_amount, payment_method, created_at FROM sales WHERE id = ?",
       [saleId],
     );
     const shift = await CashierService.getCurrentShift();
@@ -887,7 +914,14 @@ export const SalesService = {
       [method, new Date().toISOString(), saleId],
     );
 
-    if (s?.debt_amount > 0) {
+    // Si la venta es de este turno, el cambio de la venta ya suma al arqueo.
+    // Solo se registra movimiento cuando el cobro corresponde a un turno anterior.
+    const belongsToCurrentShift =
+      !!s?.created_at &&
+      new Date(s.created_at).getTime() >=
+        new Date(shiftStartISO(shift)).getTime();
+
+    if (s?.debt_amount > 0 && !belongsToCurrentShift) {
       await CashierService.addMovement(
         shift.id,
         "entry",

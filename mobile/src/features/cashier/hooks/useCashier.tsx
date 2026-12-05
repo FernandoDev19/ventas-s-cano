@@ -92,6 +92,7 @@ export const useCashier = () => {
       description: string,
       amount: number,
       notes?: string,
+      method: "efectivo" | "nequi" = "efectivo",
     ) => {
       if (!currentShift) {
         Alert.alert("Error", "No hay turno abierto");
@@ -99,11 +100,7 @@ export const useCashier = () => {
       }
       try {
         const movement = await CashierService.addMovement(
-          currentShift.id,
-          type,
-          description,
-          amount,
-          notes,
+          currentShift.id, type, description, amount, notes, method,
         );
         setMovements((prev) => [...prev, movement]);
         return movement;
@@ -113,6 +110,35 @@ export const useCashier = () => {
       }
     },
     [currentShift],
+  );
+  
+  const updateMovement = useCallback(
+    async (
+      id: string,
+      data: Parameters<typeof CashierService.updateMovement>[1],
+    ) => {
+      try {
+        await CashierService.updateMovement(id, data);
+        await loadCurrentShift();
+      } catch (err) {
+        Alert.alert("Error", "No se pudo editar el movimiento");
+        console.error(err);
+      }
+    },
+    [loadCurrentShift],
+  );
+  
+  const deleteMovement = useCallback(
+    async (id: string) => {
+      try {
+        await CashierService.deleteMovement(id);
+        await loadCurrentShift();
+      } catch (err) {
+        Alert.alert("Error", "No se pudo eliminar el movimiento");
+        console.error(err);
+      }
+    },
+    [loadCurrentShift],
   );
 
   const closeShift = useCallback(
@@ -159,6 +185,8 @@ export const useCashier = () => {
     loadShiftHistory,
     openShift,
     addMovement,
+    updateMovement,
+    deleteMovement,
     closeShift,
     calculateTotals,
   };

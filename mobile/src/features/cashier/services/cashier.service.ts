@@ -163,6 +163,40 @@ export const CashierService = {
     };
   },
 
+  updateMovement: async (
+    id: string,
+    data: {
+      type: "entry" | "exit";
+      description: string;
+      amount: number;
+      notes?: string;
+      method: "efectivo" | "nequi";
+    },
+  ): Promise<void> => {
+    await DATABASE.db.runAsync(
+      `UPDATE cash_movements
+       SET type = ?, description = ?, amount = ?, notes = ?, method = ?,
+           sincronizado = 0, updated_at = ?
+       WHERE id = ?`,
+      [data.type, data.description, data.amount, data.notes || "", data.method,
+       new Date().toISOString(), id],
+    );
+    SyncService.run().catch((err) =>
+      console.error("Error sincronizando movimiento editado:", err),
+    );
+  },
+  
+  deleteMovement: async (id: string): Promise<void> => {
+    const now = new Date().toISOString();
+    await DATABASE.db.runAsync(
+      "UPDATE cash_movements SET sincronizado = 0, updated_at = ?, deleted_at = ? WHERE id = ?",
+      [now, now, id],
+    );
+    SyncService.run().catch((err) =>
+      console.error("Error sincronizando movimiento eliminado:", err),
+    );
+  },
+
   // ANTES filtraba sincronizado = 1 y ocultaba los movimientos nuevos
   getShiftMovements: async (shiftId: string): Promise<CashMovement[]> => {
     const movements = await DATABASE.db.getAllAsync(
