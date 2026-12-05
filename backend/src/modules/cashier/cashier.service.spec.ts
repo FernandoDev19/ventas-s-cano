@@ -791,9 +791,21 @@ describe('CashierService.deliveries', () => {
         is_debt: true,
       }),
     );
+    repository.findSaleForUpdate.mockResolvedValue(
+      saleRow({
+        id: SALE_ID,
+        is_debt: true,
+        debt_amount: '40.00',
+        payment_method: 'contraentrega',
+      }),
+    );
+    repository.findOpenShiftForUpdate.mockResolvedValue(
+      shiftRow({ id: SHIFT_ID, status: 'open' }),
+    );
     repository.markSalePaid.mockResolvedValue(
       saleRow({ id: SALE_ID, is_debt: false, debt_amount: '0.00' }),
     );
+    repository.insertMovement.mockResolvedValue(movementRow());
     repository.findDeliveryById.mockResolvedValue(
       deliveryRow({
         id: DELIVERY_ID,
@@ -814,11 +826,50 @@ describe('CashierService.deliveries', () => {
       expect.anything(),
       'efectivo',
     );
+    expect(repository.insertMovement).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        shiftId: SHIFT_ID,
+        type: 'entry',
+        description: `Cobro contraentrega #${SALE_ID.slice(0, 8)}`,
+        amount: 40,
+        method: 'efectivo',
+      }),
+    );
     expect(repository.settleDelivery).toHaveBeenCalledWith(
       DELIVERY_ID,
       expect.anything(),
       'efectivo',
     );
+  });
+
+  it('marca como entregado y liquida un domicilio pagado sin tocar la venta', async () => {
+    repository.findDeliveryForUpdate.mockResolvedValue(
+      deliveryRow({
+        id: DELIVERY_ID,
+        status: 'en_camino',
+        collect_mode: 'pagado',
+        is_debt: false,
+      }),
+    );
+    repository.findDeliveryById.mockResolvedValue(
+      deliveryRow({
+        id: DELIVERY_ID,
+        status: 'entregado',
+        cash_settled: true,
+        collect_mode: 'pagado',
+        is_debt: false,
+      }),
+    );
+
+    const result = await service.markDeliveryDelivered(DELIVERY_ID, {
+      settleMethod: 'efectivo',
+    } as any);
+
+    expect(result.cashSettled).toBe(true);
+    expect(repository.findSaleForUpdate).not.toHaveBeenCalled();
+    expect(repository.markSalePaid).not.toHaveBeenCalled();
+    expect(repository.insertMovement).not.toHaveBeenCalled();
   });
 
   it('rechaza marcar como entregado algo que no está en ruta', async () => {
@@ -841,9 +892,21 @@ describe('CashierService.deliveries', () => {
         is_debt: true,
       }),
     );
+    repository.findSaleForUpdate.mockResolvedValue(
+      saleRow({
+        id: SALE_ID,
+        is_debt: true,
+        debt_amount: '40.00',
+        payment_method: 'contraentrega',
+      }),
+    );
+    repository.findOpenShiftForUpdate.mockResolvedValue(
+      shiftRow({ id: SHIFT_ID, status: 'open' }),
+    );
     repository.markSalePaid.mockResolvedValue(
       saleRow({ id: SALE_ID, is_debt: false, debt_amount: '0.00' }),
     );
+    repository.insertMovement.mockResolvedValue(movementRow());
     repository.findDeliveryById.mockResolvedValue(
       deliveryRow({
         id: DELIVERY_ID,
@@ -864,6 +927,49 @@ describe('CashierService.deliveries', () => {
       expect.anything(),
       'nequi',
     );
+    expect(repository.insertMovement).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        shiftId: SHIFT_ID,
+        type: 'entry',
+        description: `Cobro contraentrega #${SALE_ID.slice(0, 8)}`,
+        amount: 40,
+        method: 'nequi',
+      }),
+    );
+  });
+
+  it('liquidar un domicilio contraentrega sin fiado no registra movimiento ni turno', async () => {
+    repository.findDeliveryForUpdate.mockResolvedValue(
+      deliveryRow({
+        id: DELIVERY_ID,
+        status: 'entregado',
+        cash_settled: false,
+        collect_mode: 'contraentrega',
+        is_debt: false,
+      }),
+    );
+    repository.findSaleForUpdate.mockResolvedValue(
+      saleRow({ id: SALE_ID, is_debt: false, debt_amount: '0.00' }),
+    );
+    repository.findDeliveryById.mockResolvedValue(
+      deliveryRow({
+        id: DELIVERY_ID,
+        status: 'entregado',
+        cash_settled: true,
+        collect_mode: 'contraentrega',
+        is_debt: false,
+      }),
+    );
+
+    const result = await service.settleDelivery(DELIVERY_ID, {
+      method: 'efectivo',
+    } as any);
+
+    expect(result.cashSettled).toBe(true);
+    expect(repository.findOpenShiftForUpdate).not.toHaveBeenCalled();
+    expect(repository.markSalePaid).not.toHaveBeenCalled();
+    expect(repository.insertMovement).not.toHaveBeenCalled();
   });
 
   it('rechaza liquidar un domicilio no contraentrega', async () => {

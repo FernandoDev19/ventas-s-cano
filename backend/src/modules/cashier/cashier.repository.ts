@@ -397,8 +397,16 @@ export class CashierRepository {
       where.push(`s.created_at >= $${params.length}::timestamptz`);
     }
     if (query.to) {
-      params.push(query.to);
-      where.push(`s.created_at <= $${params.length}::timestamptz`);
+      // from/to son fechas inclusivas por día: `to` cierra el día completo.
+      if (/^\d{4}-\d{2}-\d{2}$/.test(query.to)) {
+        params.push(query.to);
+        where.push(
+          `s.created_at < ($${params.length}::date + 1)::timestamptz`,
+        );
+      } else {
+        params.push(query.to);
+        where.push(`s.created_at <= $${params.length}::timestamptz`);
+      }
     }
     if (query.status === 'active') {
       where.push(`(s.status IS NULL OR s.status <> 'cancelled')`);
@@ -682,7 +690,7 @@ export class CashierRepository {
   async findDeliveryBySaleId(saleId: string): Promise<DeliveryRow | null> {
     const rows = await this.dataSource.query<DeliveryRow[]>(
       `${deliveryBaseSql}
-       WHERE d.sale_id = $1 AND d.deleted_at IS NULL
+       WHERE d.sale_id = $1 AND d.deleted_at IS NULL AND d.status <> 'cancelado'
        LIMIT 1`,
       [saleId],
     );

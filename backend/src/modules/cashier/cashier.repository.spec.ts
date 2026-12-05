@@ -112,6 +112,23 @@ describe('CashierRepository.turnos', () => {
 });
 
 describe('CashierRepository.ventas', () => {
+  it('lista ventas con rango de fechas día-inclusive en `to`', async () => {
+    const { repository, dataSource } = createRepository();
+    dataSource.query.mockResolvedValue([]);
+
+    await repository.findSales({
+      from: '2026-12-01',
+      to: '2026-12-31',
+      limit: 50,
+      offset: 0,
+    });
+
+    const [sql, params] = dataSource.query.mock.calls[0];
+    expect(sql).toContain('s.created_at >= $1::timestamptz');
+    expect(sql).toContain('s.created_at < ($2::date + 1)::timestamptz');
+    expect(params).toEqual(['2026-12-01', '2026-12-31', 50, 0]);
+  });
+
   it('bloquea los productos usados en la venta', async () => {
     const { repository, manager } = createRepository();
     manager.query.mockResolvedValue([]);
@@ -252,6 +269,17 @@ describe('CashierRepository.deliveries', () => {
     expect(sql).toContain('FROM deliveries d');
     expect(sql).toContain('JOIN sales s');
     expect(sql).toContain('s.note AS sale_note');
+  });
+
+  it('busca la entrega activa de una venta (excluye canceladas)', async () => {
+    const { repository, dataSource } = createRepository();
+    dataSource.query.mockResolvedValue([]);
+
+    await repository.findDeliveryBySaleId(SALE_ID);
+
+    const [sql, params] = dataSource.query.mock.calls[0];
+    expect(sql).toContain("d.status <> 'cancelado'");
+    expect(params).toEqual([SALE_ID]);
   });
 
   it('lista domicilios filtrados por estado', async () => {

@@ -567,14 +567,11 @@ export class CashierService {
       await this.repository.markDeliveryDelivered(id, manager, settle);
 
       if (settle) {
-        if (
-          delivery.collect_mode === 'contraentrega' &&
-          Number(delivery.is_debt)
-        ) {
-          await this.repository.markSalePaid(
+        if (delivery.collect_mode === 'contraentrega') {
+          await this.collectFiadoSale(
             delivery.sale_id,
+            dto.settleMethod as MovementMethod,
             manager,
-            dto.settleMethod!,
           );
         }
         await this.repository.settleDelivery(id, manager, dto.settleMethod!);
@@ -604,13 +601,11 @@ export class CashierService {
         );
       }
 
-      if (Number(delivery.is_debt)) {
-        await this.repository.markSalePaid(
-          delivery.sale_id,
-          manager,
-          dto.method,
-        );
-      }
+      await this.collectFiadoSale(
+        delivery.sale_id,
+        dto.method,
+        manager,
+      );
       await this.repository.settleDelivery(id, manager, dto.method);
 
       const saved = await this.repository.findDeliveryById(id);
@@ -845,6 +840,39 @@ export class CashierService {
         throw new BadRequestException('La venta contiene ítems repetidos.');
       }
       seen.add(key);
+    }
+  }
+
+  // Marca como pagada una venta fiada y registra el movimiento de caja
+  // en el turno abierto (mismo criterio que al cobrar el saldo con paySale).
+  private async collectFiadoSale(
+    saleId: string,
+    method: MovementMethod,
+    manager: EntityManager,
+  ): Promise<void> {
+    const sale = await this.repository.findSaleForUpdate(saleId, manager);
+    if (!sale) throw new NotFoundException('Venta no encontrada.');
+
+    const debtAmount = Number(sale.debt_amount ?? 0);
+    if (!Number(sale.is_debt) && debtAmount <= 0) return;
+
+    const shift = await this.repository.findOpenShiftForUpdate(manager);
+    if (!shift) throw new ConflictException('Abre caja primero.');
+
+    await this.repository.markSalePaid(saleId, manager, method);
+
+    if (debtAmount > 0) {
+      const label =
+        sale.payment_method === 'contraentrega' ? 'contraentrega' : 'fiado';
+      await this.repository.insertMovement(manager, {
+        id: randomUUID(),
+        shiftId: shift.id,
+        type: 'entry',
+        description: `Cobro ${label} #${saleId.slice(0, 8)}`,
+        amount: debtAmount,
+        notes: null,
+        method,
+      });
     }
   }
 

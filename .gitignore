@@ -18,6 +18,6 @@ frontend_old
 mobile/supabase
 demos
 
-/docs
-/docs-antiguo
-/supabase
+# /docs
+# /docs-antiguo
+# /supabase
