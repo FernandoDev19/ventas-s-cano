@@ -4,7 +4,6 @@ import { v4 as uuidv4 } from "uuid";
 import { SyncService } from "@/src/shared/services/sync.service";
 import { OrderPro } from "../../orders/types/order.type";
 import {
-  localRangeISO,
   parseLocalDate,
   toLocalDateStr,
 } from "@/src/shared/helpers/date.helper";
@@ -12,6 +11,17 @@ import {
   CashierService,
   shiftStartISO,
 } from "../../cashier/services/cashier.service";
+
+/** Condición SQL "columna dentro de alguno de los rangos" + sus parámetros */
+const rangesCond = (
+  col: string,
+  ranges: { startISO: string; endISO: string }[],
+) => ({
+  sql: ranges.length
+    ? "(" + ranges.map(() => `${col} BETWEEN ? AND ?`).join(" OR ") + ")"
+    : "0",
+  params: ranges.flatMap((r) => [r.startISO, r.endISO]),
+});
 
 const productCost = async (productId: string): Promise<number> => {
   const r: any = await DATABASE.db.getFirstAsync(
@@ -451,25 +461,31 @@ export const SalesService = {
     topProducts: { name: string; quantity: number; total: number }[];
     sales: SaleType[];
   }> => {
-    const { startISO, endISO } = localRangeISO(startDate, endDate);
+    // Por turnos (no por fecha calendario): las ventas de madrugada cuentan en su día de negocio
+    const { ranges, dayOf } = await CashierService.getRangeScope(
+      startDate,
+      endDate,
+    );
+    const sc = rangesCond("created_at", ranges);
+    const scS = rangesCond("s.created_at", ranges);
 
     const [rowTotal, rowPaid, rowDebt, rowCount, topProducts, salesRaw] =
       await Promise.all([
         DATABASE.db.getFirstAsync(
-          "SELECT SUM(total) as total FROM sales WHERE (status IS NULL OR status != 'cancelled') AND deleted_at IS NULL AND created_at BETWEEN ? AND ?",
-          [startISO, endISO],
+          `SELECT SUM(total) as total FROM sales WHERE (status IS NULL OR status != 'cancelled') AND deleted_at IS NULL AND ${sc.sql}`,
+          sc.params,
         ),
         DATABASE.db.getFirstAsync(
-          "SELECT SUM(total) as total FROM sales WHERE is_debt = 0 AND (status IS NULL OR status != 'cancelled') AND deleted_at IS NULL AND created_at BETWEEN ? AND ?",
-          [startISO, endISO],
+          `SELECT SUM(total) as total FROM sales WHERE is_debt = 0 AND (status IS NULL OR status != 'cancelled') AND deleted_at IS NULL AND ${sc.sql}`,
+          sc.params,
         ),
         DATABASE.db.getFirstAsync(
-          "SELECT SUM(debt_amount) as total FROM sales WHERE is_debt = 1 AND (status IS NULL OR status != 'cancelled') AND deleted_at IS NULL AND created_at BETWEEN ? AND ?",
-          [startISO, endISO],
+          `SELECT SUM(debt_amount) as total FROM sales WHERE is_debt = 1 AND (status IS NULL OR status != 'cancelled') AND deleted_at IS NULL AND ${sc.sql}`,
+          sc.params,
         ),
         DATABASE.db.getFirstAsync(
-          "SELECT COUNT(*) as count FROM sales WHERE (status IS NULL OR status != 'cancelled') AND deleted_at IS NULL AND created_at BETWEEN ? AND ?",
-          [startISO, endISO],
+          `SELECT COUNT(*) as count FROM sales WHERE (status IS NULL OR status != 'cancelled') AND deleted_at IS NULL AND ${sc.sql}`,
+          sc.params,
         ),
         DATABASE.db.getAllAsync(
           `SELECT name, SUM(quantity) AS quantity, SUM(total) AS total FROM (
@@ -479,7 +495,7 @@ export const SalesService = {
               JOIN sales s ON s.id = sp.sale_id
               WHERE (s.status IS NULL OR s.status != 'cancelled') AND s.deleted_at IS NULL
                 AND sp.deleted_at IS NULL
-                AND s.created_at BETWEEN ? AND ?
+                AND ${scS.sql}
             UNION ALL
             SELECT COALESCE(r.name,'Receta eliminada') || ' (receta)', sr.quantity, sr.quantity * sr.price
               FROM sale_recipes sr
@@ -487,17 +503,17 @@ export const SalesService = {
               JOIN sales s ON s.id = sr.sale_id
               WHERE (s.status IS NULL OR s.status != 'cancelled') AND s.deleted_at IS NULL
                 AND sr.deleted_at IS NULL
-                AND s.created_at BETWEEN ? AND ?
+                AND ${scS.sql}
           ) GROUP BY name ORDER BY quantity DESC`,
-          [startISO, endISO, startISO, endISO],
+          [...scS.params, ...scS.params],
         ),
         DATABASE.db.getAllAsync(
           `SELECT s.*, c.name as client_name
            FROM sales s
            LEFT JOIN clients c ON s.client_id = c.id
-           WHERE (s.status IS NULL OR s.status != 'cancelled') AND s.deleted_at IS NULL AND s.created_at BETWEEN ? AND ?
+           WHERE (s.status IS NULL OR s.status != 'cancelled') AND s.deleted_at IS NULL AND ${scS.sql}
            ORDER BY s.created_at DESC`,
-          [startISO, endISO],
+          scS.params,
         ),
       ]);
 
@@ -506,7 +522,7 @@ export const SalesService = {
       { dateStr: string; total: number; count: number }
     >();
     for (const s of salesRaw as any[]) {
-      const d = toLocalDateStr(s.created_at);
+      const d = dayOf(s.created_at);
       const e = map.get(d) ?? { dateStr: d, total: 0, count: 0 };
       e.total += s.total;
       e.count += 1;
@@ -599,7 +615,11 @@ export const SalesService = {
   },
 
   getProfitDetail: async (startDate: string, endDate: string) => {
-    const { startISO, endISO } = localRangeISO(startDate, endDate);
+    const { ranges, dayOf } = await CashierService.getRangeScope(
+      startDate,
+      endDate,
+    );
+    const scS = rangesCond("s.created_at", ranges);
     const rows: any[] = await DATABASE.db.getAllAsync(
       `SELECT s.created_at, sp.product_id AS item_id, COALESCE(p.name,'Producto eliminado') AS name, 0 AS is_recipe,
             sp.quantity AS qty, sp.quantity * sp.price AS revenue, sp.quantity * sp.cost AS cost
@@ -607,15 +627,15 @@ export const SalesService = {
        LEFT JOIN products p ON p.id = sp.product_id
        JOIN sales s ON s.id = sp.sale_id
       WHERE (s.status IS NULL OR s.status != 'cancelled') AND s.deleted_at IS NULL
-        AND sp.deleted_at IS NULL AND s.created_at BETWEEN ? AND ?
+        AND sp.deleted_at IS NULL AND ${scS.sql}
      UNION ALL
      SELECT s.created_at, sr.recipe_id, COALESCE(r.name,'Receta eliminada'), 1, sr.quantity, sr.quantity * sr.price, sr.quantity * sr.cost
        FROM sale_recipes sr
        LEFT JOIN recipes r ON r.id = sr.recipe_id
        JOIN sales s ON s.id = sr.sale_id
       WHERE (s.status IS NULL OR s.status != 'cancelled') AND s.deleted_at IS NULL
-        AND sr.deleted_at IS NULL AND s.created_at BETWEEN ? AND ?`,
-      [startISO, endISO, startISO, endISO],
+        AND sr.deleted_at IS NULL AND ${scS.sql}`,
+      [...scS.params, ...scS.params],
     );
 
     const map = new Map<string, any>();
@@ -637,7 +657,7 @@ export const SalesService = {
       map.set(key, e);
       totalCost += r.cost;
       if (!r.cost) uncostedRevenue += r.revenue; // vendido sin costo cargado
-      const d = toLocalDateStr(r.created_at);
+      const d = dayOf(r.created_at);
       costByDay[d] = (costByDay[d] ?? 0) + r.cost;
     }
 
