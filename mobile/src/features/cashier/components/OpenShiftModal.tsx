@@ -8,6 +8,7 @@ import {
   View,
   ActivityIndicator,
   Alert,
+  Switch,
 } from "react-native";
 import { CashierShiftStatusType } from "../types/shift.type";
 import { C } from "@/src/core/theme/palette";
@@ -15,10 +16,8 @@ import { C } from "@/src/core/theme/palette";
 type Props = {
   visible: boolean;
   onClose: () => void;
-  onOpen: (
-    balance: number,
-    notes?: string,
-  ) => Promise<
+  onOpen: (balance: number, notes?: string, forPreviousDay?: boolean)
+    => Promise<
     | {
         id: string;
         opening_date: string;
@@ -34,6 +33,7 @@ type Props = {
 export default function OpenShiftModal({ visible, onClose, onOpen }: Props) {
   const [balance, setBalance] = useState("");
   const [notes, setNotes] = useState("");
+  const [prevDay, setPrevDay] = useState(new Date().getHours() < 6);
   const [isLoading, setIsLoading] = useState(false);
 
   const handleOpen = async () => {
@@ -49,7 +49,8 @@ export default function OpenShiftModal({ visible, onClose, onOpen }: Props) {
 
     setIsLoading(true);
     try {
-      await onOpen(parsed, notes || undefined);
+      await onOpen(parsed, notes || undefined, prevDay);
+      setPrevDay(new Date().getHours() < 6);
       setBalance("");
       setNotes("");
       onClose();
@@ -159,6 +160,18 @@ export default function OpenShiftModal({ visible, onClose, onOpen }: Props) {
               onChangeText={setNotes}
               style={{ color: C.text, fontSize: 16, height: 46 }}
             />
+          </View>
+
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+            <View style={{ flex: 1, marginRight: 12 }}>
+              <Text style={{ color: C.text, fontWeight: "700" }}>Turno de ayer</Text>
+              <Text style={{ color: C.muted, fontSize: 13 }}>
+                Se me pasó abrir: estas ventas cuentan en el día de ayer.
+              </Text>
+            </View>
+            <Switch value={prevDay} onValueChange={setPrevDay}
+              trackColor={{ false: C.line, true: "#ff572233" }}
+              thumbColor={prevDay ? "#ff5722" : C.soft} />
           </View>
 
           <View style={{ flexDirection: "row", gap: 12 }}>

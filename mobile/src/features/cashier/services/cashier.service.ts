@@ -83,17 +83,37 @@ export type ShiftTotals = {
 
 export const CashierService = {
   // Abrir nuevo turno de caja
-  openShift: async (openingBalance: number, notes?: string) => {
+  openShift: async (
+    openingBalance: number,
+    notes?: string,
+    forPreviousDay = false,
+  ) => {
     const shiftId = uuidv4();
     const now = new Date();
-    const dateStr = localDate(now);
-    const timeStr = localTime(now);
+    let dateStr = localDate(now);
+    let timeStr = localTime(now);
+
+    if (forPreviousDay) {
+      const y = new Date(now);
+      y.setDate(y.getDate() - 1);
+      dateStr = localDate(y);
+      timeStr = "23:59"; // cubre las ventas hechas después de medianoche
+    }
 
     await DATABASE.db.runAsync(
-      `INSERT INTO cashier_shifts 
-        (id, opening_date, opening_time, opening_balance, status, sincronizado, updated_at) 
-        VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [shiftId, dateStr, timeStr, openingBalance, "open", 0, now.toISOString()],
+      `INSERT INTO cashier_shifts
+        (id, opening_date, opening_time, opening_balance, status, notes, sincronizado, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        shiftId,
+        dateStr,
+        timeStr,
+        openingBalance,
+        "open",
+        notes ?? "",
+        0,
+        now.toISOString(),
+      ],
     );
 
     SyncService.run().catch((err) =>
@@ -112,7 +132,7 @@ export const CashierService = {
 
   getCurrentShift: async (): Promise<CashierShiftType | null> => {
     const shift: any = await DATABASE.db.getFirstAsync(
-      `SELECT * FROM cashier_shifts 
+      `SELECT * FROM cashier_shifts
        WHERE status = 'open' AND deleted_at IS NULL
        ORDER BY opening_date DESC, opening_time DESC LIMIT 1`,
     );
@@ -178,14 +198,21 @@ export const CashierService = {
        SET type = ?, description = ?, amount = ?, notes = ?, method = ?,
            sincronizado = 0, updated_at = ?
        WHERE id = ?`,
-      [data.type, data.description, data.amount, data.notes || "", data.method,
-       new Date().toISOString(), id],
+      [
+        data.type,
+        data.description,
+        data.amount,
+        data.notes || "",
+        data.method,
+        new Date().toISOString(),
+        id,
+      ],
     );
     SyncService.run().catch((err) =>
       console.error("Error sincronizando movimiento editado:", err),
     );
   },
-  
+
   deleteMovement: async (id: string): Promise<void> => {
     const now = new Date().toISOString();
     await DATABASE.db.runAsync(
@@ -200,8 +227,8 @@ export const CashierService = {
   // ANTES filtraba sincronizado = 1 y ocultaba los movimientos nuevos
   getShiftMovements: async (shiftId: string): Promise<CashMovement[]> => {
     const movements = await DATABASE.db.getAllAsync(
-      `SELECT * FROM cash_movements 
-       WHERE shift_id = ? AND deleted_at IS NULL 
+      `SELECT * FROM cash_movements
+       WHERE shift_id = ? AND deleted_at IS NULL
        ORDER BY created_at ASC`,
       [shiftId],
     );
@@ -244,8 +271,8 @@ export const CashierService = {
     );
 
     const movements = (await DATABASE.db.getAllAsync(
-      `SELECT * FROM cash_movements 
-       WHERE shift_id = ? AND deleted_at IS NULL 
+      `SELECT * FROM cash_movements
+       WHERE shift_id = ? AND deleted_at IS NULL
        ORDER BY created_at ASC`,
       [shiftId],
     )) as CashMovement[];
@@ -272,10 +299,7 @@ export const CashierService = {
     const nequiExpenses = e?.nequi ?? 0;
     const otherExpenses = e?.other ?? 0;
     const expectedCash =
-      shift.opening_balance +
-      cashSales +
-      cashMov -
-      cashExpenses;
+      shift.opening_balance + cashSales + cashMov - cashExpenses;
     const expectedNequi = nequiSales + nequiMov - nequiExpenses;
 
     return {
@@ -293,7 +317,8 @@ export const CashierService = {
       nequiMovementsNet: nequiMov,
       expectedCash,
       expectedNequi,
-      expectedTotal: expectedCash + expectedNequi + otherSales - otherExpenses + inRoute,
+      expectedTotal:
+        expectedCash + expectedNequi + otherSales - otherExpenses + inRoute,
       movements,
     };
   },
@@ -316,10 +341,7 @@ export const CashierService = {
     const dCash = actual.cash - t.expectedCash;
     const dNequi = actual.nequi - t.expectedNequi;
     const counted =
-      actual.cash +
-      actual.nequi +
-      (t.otherSales - t.otherExpenses) +
-      t.inRoute;
+      actual.cash + actual.nequi + (t.otherSales - t.otherExpenses) + t.inRoute;
     const difference = counted - t.expectedTotal;
     const summary = JSON.stringify({
       ...t,
@@ -330,8 +352,8 @@ export const CashierService = {
     });
 
     await DATABASE.db.runAsync(
-      `UPDATE cashier_shifts 
-       SET status = 'closed', closing_date = ?, closing_time = ?, 
+      `UPDATE cashier_shifts
+       SET status = 'closed', closing_date = ?, closing_time = ?,
            expected_total = ?, actual_total = ?, difference = ?, summary = ?,
            notes = ?, sincronizado = 0, updated_at = ?
        WHERE id = ?`,

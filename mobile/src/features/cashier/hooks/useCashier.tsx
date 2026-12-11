@@ -71,9 +71,9 @@ export const useCashier = () => {
   }, [loadCurrentShift, loadShiftHistory]))
 
   const openShift = useCallback(
-    async (balance: number, notes?: string) => {
+    async (balance: number, notes?: string, forPreviousDay = false) => {
       try {
-        const shift = await CashierService.openShift(balance, notes);
+        const shift = await CashierService.openShift(balance, notes, forPreviousDay);
         setCurrentShift(shift);
         setMovements([]);
         loadShiftHistory();
