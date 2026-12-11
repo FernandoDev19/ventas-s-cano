@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Pressable, Text, View } from "react-native";
+import { Alert, Pressable, Text, View } from "react-native";
 import { C } from "@/src/core/theme/palette";
 import { priceFormat } from "@/src/shared/helpers/price-format.helper";
 import { parseLocalDate } from "@/src/shared/helpers/date.helper";
@@ -12,6 +12,7 @@ type Props = {
   totals: ShiftTotals | null;
   onMovement: () => void;
   onClose: () => void;
+  onMoveToPreviousDay?: () => void;
 };
 
 export default function CurrentShiftCard({
@@ -19,7 +20,18 @@ export default function CurrentShiftCard({
   totals,
   onMovement,
   onClose,
+  onMoveToPreviousDay,
 }: Props) {
+  const confirmMove = () =>
+    Alert.alert(
+      "Pasar turno a ayer",
+      "Este turno y sus ventas contarán en el día anterior (desde las 23:59), y dejarán de aparecer hoy. ¿Continuar?",
+      [
+        { text: "Cancelar", style: "cancel" },
+        { text: "Pasar a ayer", onPress: () => onMoveToPreviousDay?.() },
+      ],
+    );
+
   return (
     <View
       style={{
@@ -131,6 +143,28 @@ export default function CurrentShiftCard({
             color={C.soft}
           />
         </View>
+      )}
+
+      {onMoveToPreviousDay && (
+        <Pressable
+          onPress={confirmMove}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+            paddingVertical: 10,
+            marginBottom: 10,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: C.line,
+          }}
+        >
+          <Ionicons name="arrow-back-circle-outline" size={16} color={C.soft} />
+          <Text style={{ color: C.soft, fontWeight: "600", fontSize: 13 }}>
+            Este turno es de ayer (se me pasó abrir)
+          </Text>
+        </Pressable>
       )}
 
       <View style={{ flexDirection: "row", gap: 10 }}>

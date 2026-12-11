@@ -19,6 +19,7 @@ export default function CashierArchiveScreen() {
     setHistoryDate,
     isLoading,
     openShift,
+    moveShiftToPreviousDay,
     showOpenModal,
     setShowOpenModal,
     showMovementModal,
@@ -61,6 +62,7 @@ export default function CashierArchiveScreen() {
               totals={totals}
               onMovement={openNewMovement}
               onClose={() => setShowCloseModal(true)}
+              onMoveToPreviousDay={moveShiftToPreviousDay}
             />
             <CashMovementList
               movements={movements}

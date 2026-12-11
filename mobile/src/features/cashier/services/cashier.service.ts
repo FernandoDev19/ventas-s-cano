@@ -55,6 +55,9 @@ export const shiftEndISO = (s: CashierShiftType) => {
     : new Date().toISOString();
 };
 
+// Hora de apertura de un turno "de ayer": cubre lo vendido después de medianoche
+const PREV_DAY_OPEN_TIME = "23:59";
+
 // ─── Fragmentos SQL ────────────────────────────────────────
 const PM = `LOWER(COALESCE(payment_method,'cash'))`;
 const IS_CASH = `${PM} IN ('cash','efectivo')`;
@@ -82,7 +85,9 @@ export type ShiftTotals = {
 };
 
 export const CashierService = {
-  // Abrir nuevo turno de caja
+  // Abrir nuevo turno de caja.
+  // forPreviousDay: se olvidaron de abrir ayer; el turno cuenta como del día anterior
+  // (arranca 23:59 de ayer para cubrir las ventas hechas después de medianoche).
   openShift: async (
     openingBalance: number,
     notes?: string,
@@ -97,12 +102,12 @@ export const CashierService = {
       const y = new Date(now);
       y.setDate(y.getDate() - 1);
       dateStr = localDate(y);
-      timeStr = "23:59"; // cubre las ventas hechas después de medianoche
+      timeStr = PREV_DAY_OPEN_TIME;
     }
 
     await DATABASE.db.runAsync(
-      `INSERT INTO cashier_shifts
-        (id, opening_date, opening_time, opening_balance, status, notes, sincronizado, updated_at)
+      `INSERT INTO cashier_shifts 
+        (id, opening_date, opening_time, opening_balance, status, notes, sincronizado, updated_at) 
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         shiftId,
@@ -128,6 +133,35 @@ export const CashierService = {
       status: "open" as CashierShiftStatusType,
       notes,
     };
+  },
+
+  /**
+   * Corrige un turno ya abierto que se abrió tarde (ej. 1am de hoy para vender lo de
+   * ayer): lo pasa al día anterior, desde las 23:59, y sus ventas dejan de contar hoy.
+   */
+  moveShiftToPreviousDay: async (shiftId: string): Promise<CashierShiftType> => {
+    const shift: any = await DATABASE.db.getFirstAsync(
+      "SELECT * FROM cashier_shifts WHERE id = ? AND deleted_at IS NULL",
+      [shiftId],
+    );
+    if (!shift) throw new Error("Turno no encontrado");
+
+    const base = parseLocal(shift.opening_date, "00:00") ?? new Date();
+    base.setDate(base.getDate() - 1);
+    const dateStr = localDate(base);
+
+    await DATABASE.db.runAsync(
+      `UPDATE cashier_shifts
+         SET opening_date = ?, opening_time = ?, sincronizado = 0, updated_at = ?
+       WHERE id = ?`,
+      [dateStr, PREV_DAY_OPEN_TIME, new Date().toISOString(), shiftId],
+    );
+
+    SyncService.run().catch((err) =>
+      console.error("Error sincronizando turno corregido:", err),
+    );
+
+    return { ...shift, opening_date: dateStr, opening_time: PREV_DAY_OPEN_TIME };
   },
 
   getCurrentShift: async (): Promise<CashierShiftType | null> => {
@@ -458,6 +492,64 @@ export const CashierService = {
       const d = localRangeISO(date, date);
       return { ranges: [d], shiftIds: [] };
     }
+  },
+
+  /**
+   * Alcance de un rango de fechas para REPORTES, con la misma regla que Ventas/Caja:
+   * cada día incluye las ventas de sus turnos (aunque pasen de medianoche).
+   * - `ranges`: intervalos ya unidos, listos para usar en SQL.
+   * - `dayOf(iso)`: a qué día de negocio pertenece una venta (para agrupar por día).
+   */
+  getRangeScope: async (
+    startDate: string,
+    endDate: string,
+  ): Promise<{
+    ranges: { startISO: string; endISO: string }[];
+    dayOf: (iso: string | Date) => string;
+  }> => {
+    const dates: string[] = [];
+    const cur = parseLocal(startDate, "00:00");
+    const last = parseLocal(endDate, "00:00");
+    if (!cur || !last) {
+      const r = localRangeISO(startDate, endDate);
+      return { ranges: [r], dayOf: (iso) => localDate(new Date(iso)) };
+    }
+    while (cur <= last && dates.length < 800) {
+      dates.push(localDate(cur));
+      cur.setDate(cur.getDate() + 1);
+    }
+
+    const perDay: { date: string; a: number; b: number }[] = [];
+    for (const date of dates) {
+      const { ranges } = await CashierService.getDayScope(date);
+      for (const r of ranges)
+        perDay.push({
+          date,
+          a: new Date(r.startISO).getTime(),
+          b: new Date(r.endISO).getTime(),
+        });
+    }
+    perDay.sort((x, y) => x.a - y.a);
+
+    // Une intervalos contiguos/solapados para no inflar la consulta SQL
+    const merged: { a: number; b: number }[] = [];
+    for (const r of perDay) {
+      const lastM = merged[merged.length - 1];
+      if (lastM && r.a <= lastM.b + 2) lastM.b = Math.max(lastM.b, r.b);
+      else merged.push({ a: r.a, b: r.b });
+    }
+
+    return {
+      ranges: merged.map((m) => ({
+        startISO: new Date(m.a).toISOString(),
+        endISO: new Date(m.b).toISOString(),
+      })),
+      dayOf: (iso) => {
+        const t = new Date(iso).getTime();
+        const hit = perDay.find((r) => t >= r.a && t <= r.b);
+        return hit ? hit.date : localDate(new Date(t));
+      },
+    };
   },
 
   /** Turnos cerrados, los más recientes primero (máx. `limit`); opcionalmente de una fecha exacta */

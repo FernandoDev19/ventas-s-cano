@@ -25,7 +25,6 @@ export const useCashier = () => {
   loadShiftHistory();
 });
 
-
   const loadCurrentShift = useCallback(async () => {
     try {
       const shift = await CashierService.getCurrentShift();
@@ -73,7 +72,11 @@ export const useCashier = () => {
   const openShift = useCallback(
     async (balance: number, notes?: string, forPreviousDay = false) => {
       try {
-        const shift = await CashierService.openShift(balance, notes, forPreviousDay);
+        const shift = await CashierService.openShift(
+          balance,
+          notes,
+          forPreviousDay,
+        );
         setCurrentShift(shift);
         setMovements([]);
         loadShiftHistory();
@@ -164,6 +167,18 @@ export const useCashier = () => {
     [currentShift, loadShiftHistory],
   );
 
+  const moveShiftToPreviousDay = useCallback(async () => {
+    if (!currentShift) return;
+    try {
+      await CashierService.moveShiftToPreviousDay(currentShift.id);
+      await loadCurrentShift();
+      loadShiftHistory();
+    } catch (err) {
+      Alert.alert("Error", "No se pudo pasar el turno al día anterior");
+      console.error(err);
+    }
+  }, [currentShift, loadCurrentShift, loadShiftHistory]);
+
   const calculateTotals = useCallback(async () => {
     if (!currentShift) return null;
     try {
@@ -188,6 +203,7 @@ export const useCashier = () => {
     updateMovement,
     deleteMovement,
     closeShift,
+    moveShiftToPreviousDay,
     calculateTotals,
   };
 };
