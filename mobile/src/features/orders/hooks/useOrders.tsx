@@ -20,14 +20,9 @@ export const useOrders = (role?: "admin" | "kitchen" | "cashier") => {
   const [loading, setLoading] = useState(false);
 
   const activeTabRef = useRef(activeTab);
+  const lastRequest = useRef(0);
 
   // useEffect
-  useEffect(() => {
-    if (userRole === "kitchen") {
-      setActiveTab((prev) => (prev === "pending" ? "accepted" : prev));
-    }
-  }, [userRole]);
-
   useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
@@ -40,7 +35,16 @@ export const useOrders = (role?: "admin" | "kitchen" | "cashier") => {
       cargarOrdenes(activeTabRef.current);
     });
 
-    return () => sub.remove();
+    // Respaldo en cocina por si se pierde un evento en tiempo real
+    const poll =
+      userRole === "kitchen"
+        ? setInterval(() => cargarOrdenes(activeTabRef.current), 30_000)
+        : null;
+
+    return () => {
+      sub.remove();
+      if (poll) clearInterval(poll);
+    };
   }, [activeTab, userRole]);
 
   // useMemo
@@ -53,8 +57,14 @@ export const useOrders = (role?: "admin" | "kitchen" | "cashier") => {
 
   // Functions
   const cargarOrdenes = async (status: OrderStatusTabType) => {
+    const request = ++lastRequest.current;
     setLoading(true);
-    const data = await OrdersService.getOrdersByStatus(status);
+    // Cocina ve en un solo tablero lo nuevo y lo que está preparando
+    const data =
+      userRole === "kitchen"
+        ? await OrdersService.getOrdersByStatus(["accepted", "preparing"], true)
+        : await OrdersService.getOrdersByStatus(status);
+    if (request !== lastRequest.current) return;
     setOrders(data);
     setLoading(false);
   };

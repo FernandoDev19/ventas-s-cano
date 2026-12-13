@@ -14,7 +14,10 @@ export const OrdersService = {
     }
     return data as unknown as OrderPro | null;
   },
-  getOrdersByStatus: async (status: string): Promise<OrderPro[]> => {
+  getOrdersByStatus: async (
+    status: string | string[],
+    oldestFirst = false,
+  ): Promise<OrderPro[]> => {
     const { data, error } = await supabase
       .from("orders")
       .select(
@@ -41,8 +44,8 @@ export const OrdersService = {
         )
       `,
       )
-      .eq("status", status)
-      .order("created_at", { ascending: false });
+      .in("status", ([] as string[]).concat(status))
+      .order("created_at", { ascending: oldestFirst });
     if (error) {
       console.error("Error jalando órdenes de Supabase:", error.message);
       return [];
@@ -114,6 +117,13 @@ export const OrdersService = {
       );
       throw itemsError;
     }
+
+    // Segundo aviso a cocina, ahora que el pedido ya tiene sus productos
+    const { error: notifyError } = await supabase
+      .from("orders")
+      .update({ kitchen_status: "pending" })
+      .eq("id", order.id);
+    if (notifyError) console.warn("Aviso a cocina:", notifyError.message);
 
     return order.id;
   },

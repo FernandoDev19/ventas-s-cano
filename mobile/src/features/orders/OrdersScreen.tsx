@@ -7,6 +7,7 @@ import {
   RefreshControl,
   ScrollView,
   Pressable,
+  useWindowDimensions,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useOrders } from "./hooks/useOrders";
@@ -50,6 +51,11 @@ export default function OrdersScreen({ onChangeTab, activeGTab }: Props) {
     acceptTarget,
     setAcceptTarget,
   } = useOrders(role || "cashier");
+
+  const { width } = useWindowDimensions();
+  const isKitchen = userRole === "kitchen";
+  const columns = !isKitchen ? 1 : width >= 1000 ? 3 : width >= 600 ? 2 : 1;
+  const nuevos = orders.filter((o) => o.status === "accepted").length;
 
   if (loadingRole) {
     return (
@@ -103,12 +109,14 @@ export default function OrdersScreen({ onChangeTab, activeGTab }: Props) {
           {userRole === "kitchen" ? "Cocina" : "Pedidos"}
         </Text>
         <Text style={{ color: C.muted, fontSize: 15 }}>
-          {orders.length} en {meta?.label.toLowerCase()}
+          {isKitchen
+            ? `${nuevos} nuevos · ${orders.length - nuevos} en preparación`
+            : `${orders.length} en ${meta?.label.toLowerCase()}`}
         </Text>
       </View>
 
       {/* Chips de estado */}
-      <View style={{ height: 56 }}>
+      <View style={{ height: isKitchen ? 0 : 56, overflow: "hidden" }}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -153,6 +161,9 @@ export default function OrdersScreen({ onChangeTab, activeGTab }: Props) {
         <ActivityIndicator size="large" color="#ff5722" className="mt-8" />
       ) : (
         <FlatList
+          key={columns}
+          numColumns={columns}
+          columnWrapperStyle={columns > 1 ? { gap: 12 } : undefined}
           data={orders}
           keyExtractor={(item) => item.id}
           refreshControl={
@@ -163,6 +174,7 @@ export default function OrdersScreen({ onChangeTab, activeGTab }: Props) {
             />
           }
           renderItem={({ item }) => (
+            <View style={{ flex: 1, maxWidth: `${100 / columns}%` }}>
             <OrderCardKDS
               item={item}
               onAccionEstado={(nuevoEstado) =>
@@ -182,6 +194,7 @@ export default function OrdersScreen({ onChangeTab, activeGTab }: Props) {
                   : undefined
               }
             />
+            </View>
           )}
           contentContainerStyle={{ padding: 16, paddingBottom: 100 }}
           showsVerticalScrollIndicator={false}

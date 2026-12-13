@@ -245,17 +245,12 @@ export const useChangeOrderStatus = ({
 
   const handlePreparingOrder = async (orden: OrderPro) => {
     await updateOrderStatus(orden.id, "preparing");
-    Alert.alert("¡Preparando!", "El pedido ahora está en preparación.");
     cargarOrdenes(activeTab);
   };
 
   const handleReady = async (orden: OrderPro) => {
     if (userRole === "kitchen") {
       await updateOrderStatus(orden.id, "ready", "ready");
-      Alert.alert(
-        "¡Plato Listo!",
-        "Se notificó a la caja que el pedido está preparado.",
-      );
       cargarOrdenes(activeTab);
       return;
     }

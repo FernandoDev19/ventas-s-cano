@@ -3,27 +3,36 @@ import { useRouter } from "expo-router";
 import { Alert, Image, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import PrinterSettingsModal from "@/src/shared/components/printer/PrinterSettingsModal";
 import "../../global.css";
 import { supabase } from "../config/supabase";
 import { useUserRole, BYPASS_AUTH } from "@/src/shared/hooks/useUserRole";
+import { DeviceModeService } from "@/src/shared/services/device-mode";
 
 export default function Header() {
   const router = useRouter();
   const [settingsVisible, setSettingsVisible] = useState(false);
-  const [configVisible, setConfigVisible] = useState(false);
   const { role } = useUserRole();
   const userRole = role || "cashier";
 
-  useEffect(() => {
-    if (userRole === "admin") {
-      setConfigVisible(true);
-    }
-  }, [userRole]);
-
   const handlePress = () => {
-    router.push("/");
+    router.push(userRole === "kitchen" ? "/(tabs)/(orders)/orders" : "/");
+  };
+
+  const handleDeviceMode = () => {
+    Alert.alert(
+      "Modo de esta tableta",
+      `Actual: ${userRole === "kitchen" ? "Cocina" : "Caja / Mesero"}`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        { text: "Cocina", onPress: () => void DeviceModeService.set("cocina") },
+        {
+          text: "Caja / Mesero",
+          onPress: () => void DeviceModeService.set("caja"),
+        },
+      ],
+    );
   };
 
   const handleLogout = async () => {
@@ -70,7 +79,12 @@ export default function Header() {
         </Pressable>
 
         <View className="flex-row items-center gap-4">
-          {configVisible && (
+          {BYPASS_AUTH && (
+            <Pressable onPress={handleDeviceMode} style={{ padding: 4 }}>
+              <Ionicons name="tablet-portrait-outline" size={22} color="#ff5722" />
+            </Pressable>
+          )}
+          {userRole === "admin" && (
             <Pressable
               onPress={() => setSettingsVisible(true)}
               android_ripple={{

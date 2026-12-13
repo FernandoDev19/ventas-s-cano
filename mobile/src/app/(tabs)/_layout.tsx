@@ -1,18 +1,21 @@
 import { supabase } from "@/src/core/config/supabase";
+import { getOrderAlert } from "@/src/features/orders/helpers/order-alerts";
 import { useTheme } from "@/src/core/theme/ThemeContext";
 import { useNotifications } from "@/src/shared/hooks/useNotifications";
 import { useRealtimeSync } from "@/src/shared/hooks/useRealtimeSync";
 import { useUserRole } from "@/src/shared/hooks/useUserRole";
 import { Ionicons } from "@expo/vector-icons";
 import { useAudioPlayer } from "expo-audio";
+import { useKeepAwake } from "expo-keep-awake";
 import { Tabs, useRouter } from "expo-router";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import {
   ActivityIndicator,
   Alert,
   DeviceEventEmitter,
   Pressable,
   Text,
+  Vibration,
   View,
 } from "react-native";
 
@@ -22,7 +25,7 @@ const activeColor = "#ff5722";
  * Barra inferior: máximo 4 botones por rol.
  *  - admin:   Vender · Ventas · Gastos · Más
  *  - cashier: Vender · Ventas · Caja   · Más
- *  - kitchen: Vender · Cocina
+ *  - kitchen: Cocina
  *
  * Las rutas con roles: [] siguen existiendo (para no romper imports ni
  * notificaciones) pero NO aparecen en la barra; se llegan desde "Más".
@@ -32,7 +35,7 @@ const tabs = [
     name: "index",
     title: "Vender",
     icon: "flash",
-    roles: ["admin", "cashier", "kitchen"],
+    roles: ["admin", "cashier"],
   },
   {
     name: "(sales)/sales",
@@ -99,6 +102,8 @@ const tabs = [
 
 const audioSource = require("@/assets/sounds/alerta-notificacion.mp3");
 
+const alertedOrders = new Set<string>();
+
 export default function TabLayout() {
   const { role, loading } = useUserRole();
   const { c, scheme } = useTheme();
@@ -109,6 +114,16 @@ export default function TabLayout() {
     useNotifications();
   
   useRealtimeSync(!!role);
+  useKeepAwake(); // la tableta no se apaga mientras espera pedidos
+
+  // Al cambiar el modo de la tableta, ir a su pantalla principal
+  const previousRole = useRef<string | null>(null);
+  useEffect(() => {
+    if (loading || !role) return;
+    if (role === "kitchen") router.replace("/(tabs)/(orders)/orders");
+    else if (previousRole.current === "kitchen") router.replace("/(tabs)");
+    previousRole.current = role;
+  }, [role, loading, router]);
     
   useEffect(() => {
     if (!role) return;
@@ -123,6 +138,7 @@ export default function TabLayout() {
 
     const playSound = () => {
       try {
+        player.seekTo(0); // si no, solo suena la primera vez
         player.play();
       } catch (e) {
         console.error("Error reproduciendo sonido:", e);
@@ -138,19 +154,22 @@ export default function TabLayout() {
           if (payload.eventType === "DELETE") return;
 
           const newOrder = payload.new as any;
-          const oldOrder = (payload.old || {}) as any;
+          const alert = getOrderAlert(newOrder, role, alertedOrders);
 
-          // CASO 1: Nuevo pedido web -> avisar a caja/admin
-          if (
-            payload.eventType === "INSERT" &&
-            role !== "kitchen" &&
-            newOrder.cashier_status === "pending"
-          ) {
+          if (alert) {
             playSound();
+            Vibration.vibrate([0, 400, 200, 400]);
+          }
+
+          // En cocina no hay ventana emergente: la tarjeta aparece sola
+          if (alert === "web" || alert === "lista") {
             Alert.alert(
-              "¡PEDIDO NUEVO!",
-              `Llegó un pedido de ${newOrder.customer_name}.`,
+              alert === "web" ? "¡PEDIDO NUEVO!" : "¡Pedido Listo! 🧑‍🍳",
+              alert === "web"
+                ? `Llegó un pedido de ${newOrder.customer_name}.`
+                : `El pedido de ${newOrder.customer_name} ya está listo.`,
               [
+                { text: "Cerrar", style: "cancel" },
                 {
                   text: "Ver pedido",
                   onPress: () =>
@@ -163,39 +182,14 @@ export default function TabLayout() {
             );
           }
 
-          // CASO 2: Caja aceptó -> avisar a cocina
-          if (
-            role === "kitchen" &&
-            newOrder.kitchen_status === "pending" &&
-            (payload.eventType === "INSERT" || oldOrder.kitchen_status !== "pending")
-          ) {
-            playSound();
-            Alert.alert(
-              "¡NUEVA COMANDA! 🍳",
-              `Preparar pedido para: ${newOrder.customer_name}`,
-            );
-          }
-
-          // CASO 3: Cocina terminó -> avisar a caja/admin
-          if (
-            payload.eventType === "UPDATE" &&
-            role !== "kitchen" &&
-            newOrder.kitchen_status === "ready" &&
-            oldOrder.kitchen_status !== "ready" &&
-            newOrder.status !== "ready"
-          ) {
-            playSound();
-            Alert.alert(
-              "¡Pedido Listo! 🧑‍🍳",
-              `El pedido de ${newOrder.customer_name} ya está listo.`,
-            );
-          }
-
           DeviceEventEmitter.emit("NUEVO_PEDIDO_DESDE_WEB");
         },
       );
 
     channel.subscribe((status) => {
+      // al (re)conectar, recargar lo que llegó mientras no había señal
+      if (status === "SUBSCRIBED")
+        DeviceEventEmitter.emit("NUEVO_PEDIDO_DESDE_WEB");
       if (status === "CHANNEL_ERROR") {
         console.error(
           "❌ Error de conexión en Realtime. Revisa las políticas RLS.",
